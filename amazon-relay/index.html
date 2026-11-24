@@ -739,7 +739,7 @@ const SB_URL='https://hivpqsepwsfmafamxkzy.supabase.co';
 const SB_KEY='sb_publishable_Kak00GbGVt2K3yGh6IBZvw_99IybVvt';
 const sb=window.supabase.createClient(SB_URL,SB_KEY,{db:{schema:'portal'}});
 /* ===== v6 ===== */
-const PGV_VERSION=20; // v20 - Ronda 17: contrato y anexos para todo cliente recurrente (nivel Básico/Plus/Premium + modelo de cobro membresía / % / membresía + %, montos libres). Antes: v19 - Ronda 16: Rentabilidad > Statements (solo dirección): vista previa por periodo, Borrador > Aprobado > Enviado a FAM > Pagado, candado en la base; la casilla 10 Liquidación Operyx entra aquí. Antes: v18 - Ronda 15
+const PGV_VERSION=21; // v21 - Ronda 17b: contrato de Prueba Nivel 2 en la ficha (datos editables guardados en el cliente). Antes: v20 - Ronda 17: contrato y anexos para todo cliente recurrente (nivel Básico/Plus/Premium + modelo de cobro membresía / % / membresía + %, montos libres). Antes: v19 - Ronda 16: Rentabilidad > Statements (solo dirección): vista previa por periodo, Borrador > Aprobado > Enviado a FAM > Pagado, candado en la base; la casilla 10 Liquidación Operyx entra aquí. Antes: v18 - Ronda 15
 let CARGADO_EN=Date.now();
 let RENT=[], RENOV=[], RENOV_RES=null, CONFIG={}, TRM=4000, ERRORES={}, ES_DIR=false;
 let MES_SEL=new Date().getMonth();
@@ -9304,6 +9304,253 @@ clxFichaHTML = function (c) {
   var st = document.createElement('style');
   st.textContent = '.ct-form{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin-top:12px}.ct-form .ct-full{grid-column:1/-1}' +
     '@media(max-width:520px){.ct-form{grid-template-columns:1fr}}';
+  document.head.appendChild(st);
+})();
+
+
+
+/* =====================================================================
+   AMAZON RELAY · v21 · RONDA 17b (24-nov-2026)
+   Contrato de PRUEBA NIVEL 2 (texto dictado por Andrés para Rodica) dentro
+   del bloque "Contrato y anexos": se escoge el tipo de contrato y se llenan
+   en pantalla los datos variables (identificación, domicilio, horario,
+   tarifas, fechas, pago, contactos). Se guardan en amazon_clientes.contrato_datos
+   y el PDF sale con campos editables (se pueden corregir en el mismo PDF).
+   ===================================================================== */
+AMZ_VERSION = 21;
+
+/* núcleo compartido navegador/node: llena la plantilla de Prueba Nivel 2 (campos de formulario) */
+async function p2Rellenar(PDFLib, bytes, v) {
+  var pdf = await PDFLib.PDFDocument.load(bytes);
+  var form = pdf.getForm();
+  var hel = await pdf.embedFont(PDFLib.StandardFonts.Helvetica);
+  var limpio = function (s) { return String(s == null ? '' : s).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?'); };
+  /* el reclamo previo va en dos renglones */
+  var partir = function (txt, ancho, size) {
+    var w = String(txt || '').split(' '), a = '', b = '';
+    w.forEach(function (p) { var t = a ? a + ' ' + p : p; if (!b && hel.widthOfTextAtSize(limpio(t), size) <= ancho) a = t; else b = b ? b + ' ' + p : p; });
+    return [a, b];
+  };
+  var vals = Object.assign({}, v);
+  var re = partir(v.reclamo_en, 228, 7.2), rs = partir(v.reclamo_es, 228, 7.2);
+  vals.reclamo_en_a = re[0]; vals.reclamo_en_b = re[1]; vals.reclamo_es_a = rs[0]; vals.reclamo_es_b = rs[1];
+  form.getFields().forEach(function (f) {
+    var name = f.getName(), txt = limpio(vals[name]);
+    if (!(f instanceof PDFLib.PDFTextField)) return;
+    var ws = f.acroField.getWidgets();
+    var ancho = Math.min.apply(null, ws.map(function (w) { return w.getRectangle().width; })) - 2;
+    var size = 7.4;
+    if (txt) {
+      while (size > 4 && hel.widthOfTextAtSize(txt, size) > ancho) size -= 0.2;
+      ws.forEach(function (w) { w.dict.delete(PDFLib.PDFName.of('MK')); });   /* sin fondo amarillo cuando ya tiene dato */
+      f.setText(txt);
+    }
+    f.setFontSize(size);
+  });
+  form.updateFieldAppearances(hel);
+  try { form.acroForm.dict.set(PDFLib.PDFName.of('NeedAppearances'), PDFLib.PDFBool.False); } catch (e) { }
+  pdf.setTitle('Amazon Relay Level 2 Services Agreement · ' + limpio(v.num || '') + ' · ' + limpio(v.transportista || ''));
+  pdf.setAuthor('ProtectGo Services LLC');
+  return await pdf.save();
+}
+if (typeof module !== 'undefined') module.exports = { p2Rellenar: p2Rellenar };
+
+
+var P2_SRC = 'docs/contrato/6-contrato-prueba-nivel-2.pdf';
+var P2_ZONAS = {
+  es_pen: { t: 'España peninsular', en: 'mainland Spain', es: 'España peninsular' },
+  us_ct: { t: 'Centro de EE. UU. (Texas)', en: 'U.S. Central', es: 'la zona Centro de EE. UU.' },
+  us_et: { t: 'Este de EE. UU.', en: 'U.S. Eastern', es: 'la zona Este de EE. UU.' },
+  us_pt: { t: 'Pacífico de EE. UU.', en: 'U.S. Pacific', es: 'la zona Pacífico de EE. UU.' },
+  co: { t: 'Colombia', en: 'Colombia', es: 'Colombia' }
+};
+window._ctTipo = window._ctTipo || {};
+window._p2Blob = window._p2Blob || {};
+
+function p2Datos(c) {
+  var d = (c && c.contrato_datos && c.contrato_datos.prueba) || {};
+  var dotNum = /^\d+$/.test(String(c.dot || '').trim());
+  return {
+    id_corto: d.id_corto != null ? d.id_corto : (c.dot ? (dotNum ? 'USDOT ' + c.dot : c.dot) : ''),
+    id_en: d.id_en != null ? d.id_en : (c.dot && dotNum ? 'USDOT number ' + c.dot : ''),
+    id_es: d.id_es != null ? d.id_es : (c.dot && dotNum ? 'número USDOT ' + c.dot : ''),
+    dom_en: d.dom_en || '', dom_es: d.dom_es || '',
+    zona: d.zona || 'us_ct', hora_inicio: d.hora_inicio || '', hora_fin: d.hora_fin || '',
+    tarifa_prueba: d.tarifa_prueba != null ? d.tarifa_prueba : '175', tarifa_regular: d.tarifa_regular != null ? d.tarifa_regular : '350',
+    unidades: d.unidades != null ? d.unidades : String(c.unidades_activas || 4),
+    reclamo: d.reclamo || '',
+    fecha_vigencia: d.fecha_vigencia || ctHoyCT(), fecha_inicio: d.fecha_inicio || '', fecha_fin: d.fecha_fin || '', fecha_vencimiento: d.fecha_vencimiento || '',
+    medio_pago: d.medio_pago || '',
+    contacto_transportista: d.contacto_transportista != null ? d.contacto_transportista : [c.email, c.telefono].filter(Boolean).join(' · '),
+    contacto_protectgo: d.contacto_protectgo || 'admin@protectgoservices.com · +1 (210) 961-9194',
+    usuario_autorizado: d.usuario_autorizado || ''
+  };
+}
+
+var P2_CAMPOS = [
+  ['sec', 'Identificación del transportista (sale en la portada, el párrafo inicial y el Anexo A)'],
+  ['id_corto', 'Identificación corta', 'Ej: NIF/NIE X5709164N · USDOT 1234567'],
+  ['id_en', 'Identificación en el texto · inglés', 'Ej: Spanish tax identification number (NIF/NIE) X5709164N'],
+  ['id_es', 'Identificación en el texto · español', 'Ej: número de identificación fiscal (NIF/NIE) X5709164N'],
+  ['dom_en', 'Domicilio · inglés', 'Ej: Calle Bruselas No. 21, 06800 Mérida, Spain'],
+  ['dom_es', 'Domicilio · español', 'Ej: Calle Bruselas n.º 21, 06800 Mérida, España'],
+  ['sec', 'Fechas'],
+  ['fecha_vigencia', 'Fecha de vigencia', '', 'date'],
+  ['fecha_inicio', 'Inicio de la prueba', '', 'date'],
+  ['fecha_fin', 'Fin de la prueba', '', 'date'],
+  ['fecha_vencimiento', 'Vencimiento del pago', '', 'date'],
+  ['sec', 'Tarifa, horario y pago'],
+  ['tarifa_prueba', 'Tarifa de prueba US$ (1 mes)', '175', 'number'],
+  ['tarifa_regular', 'Tarifa regular US$ al mes', '350', 'number'],
+  ['unidades', 'Unidades activas por semana (máx.)', '4', 'number'],
+  ['zona', 'Zona horaria', '', 'zona'],
+  ['hora_inicio', 'Hora de inicio', 'Ej: 9:00'],
+  ['hora_fin', 'Hora de fin', 'Ej: 18:00'],
+  ['medio_pago', 'Medio de pago', 'Ej: Zelle · transferencia'],
+  ['reclamo', 'Reclamo previo acordado US$ (opcional)', 'vacío = no aplica', 'number'],
+  ['sec', 'Contactos y acceso (Anexos A y B)'],
+  ['contacto_transportista', 'Contacto del Transportista', 'correo / WhatsApp'],
+  ['contacto_protectgo', 'Contacto de ProtectGo', 'correo / WhatsApp'],
+  ['usuario_autorizado', 'Usuario autorizado en Relay', 'nombre y correo']
+];
+
+function p2FormHTML(c) {
+  var d = p2Datos(c);
+  var html = '';
+  P2_CAMPOS.forEach(function (f) {
+    if (f[0] === 'sec') { html += '<div class="p2-sec">' + ui.esc(f[1]) + '</div>'; return; }
+    var k = f[0], tipo = f[3] || 'text', v = d[k] == null ? '' : d[k], ancho = /^(id_en|id_es|dom_en|dom_es)$/.test(k) ? ' p2-full' : '';
+    var ctl;
+    if (tipo === 'zona') {
+      ctl = '<select id="p2_zona">' + Object.keys(P2_ZONAS).map(function (z) { return '<option value="' + z + '"' + (d.zona === z ? ' selected' : '') + '>' + ui.esc(P2_ZONAS[z].t) + '</option>'; }).join('') + '</select>';
+    } else {
+      ctl = '<input id="p2_' + k + '" type="' + (tipo === 'number' ? 'number' : tipo) + '"' + (tipo === 'number' ? ' step="0.01" min="0"' : '') + ' value="' + ui.esc(v) + '" placeholder="' + ui.esc(f[2] || '') + '">';
+    }
+    html += '<div class="field' + ancho + '"><label>' + ui.esc(f[1]) + '</label>' + ctl + '</div>';
+  });
+  return '<div class="p2-form">' + html + '</div>';
+}
+
+function p2Leer() {
+  var o = {};
+  P2_CAMPOS.forEach(function (f) { if (f[0] === 'sec') return; var el = $('p2_' + f[0]); o[f[0]] = el ? String(el.value || '').trim() : ''; });
+  return o;
+}
+
+function p2Valores(c, num, d) {
+  var z = P2_ZONAS[d.zona] || P2_ZONAS.us_ct;
+  var us = function (n) { var x = Number(n); return isFinite(x) && n !== '' ? (Math.round(x) === x ? String(x) : x.toFixed(2)) : ''; };
+  var emp = String(c.empresa || '').trim();
+  var nombre = emp.replace(/\w\S*/g, function (t) { return /^(LLC|INC|LTD|SAS|SL|SA|USA)$/i.test(t) ? t.toUpperCase() : t.charAt(0).toUpperCase() + t.slice(1).toLowerCase(); });
+  var rec = Number(d.reclamo) > 0 ? us(d.reclamo) : '';
+  return {
+    num: num, transportista: nombre, portada: nombre + (d.id_corto ? ' · ' + d.id_corto : ''), id_corto: d.id_corto,
+    id_en: d.id_en, id_es: d.id_es, dom_en: d.dom_en, dom_es: d.dom_es,
+    zona_en: z.en, zona_es: z.es, hora_inicio: d.hora_inicio, hora_fin: d.hora_fin,
+    tarifa_prueba: us(d.tarifa_prueba), tarifa_regular: us(d.tarifa_regular), unidades: d.unidades,
+    reclamo_en: rec ? 'The previously agreed US$' + rec + ' claim is governed by its separate agreement.' : '',
+    reclamo_es: rec ? 'El reclamo de US$' + rec + ' acordado previamente se rige por su acuerdo separado.' : '',
+    fecha_vigencia: ctFechaUS(d.fecha_vigencia), fecha_inicio: ctFechaUS(d.fecha_inicio), fecha_fin: ctFechaUS(d.fecha_fin),
+    fecha_vencimiento: ctFechaUS(d.fecha_vencimiento), medio_pago: d.medio_pago,
+    contacto_transportista: d.contacto_transportista, contacto_protectgo: d.contacto_protectgo, usuario_autorizado: d.usuario_autorizado
+  };
+}
+
+async function p2Guardar(id, silencioso) {
+  var c = cli(id); if (!c) return false;
+  var d = p2Leer();
+  var cd = Object.assign({}, c.contrato_datos || {}, { tipo: 'prueba_n2', prueba: d });
+  var r = await sb.from('amazon_clientes').update({ contrato_datos: cd }).eq('id', id);
+  if (r.error) { toast('Error: ' + r.error.message); return false; }
+  c.contrato_datos = cd;
+  if (!silencioso) { toast('Datos del contrato guardados'); await eventoAudit('paquete_contrato', 'Datos del contrato de prueba Nivel 2 actualizados', { cliente_id: id }); }
+  return true;
+}
+
+async function p2Generar(id) {
+  var c = cli(id); if (!c) return;
+  if (_n3Cargando[id]) return;
+  var d = p2Leer();
+  var falta = [];
+  if (!d.id_corto || !d.id_en || !d.id_es) falta.push('la identificación');
+  if (!d.dom_en || !d.dom_es) falta.push('el domicilio');
+  if (!(Number(d.tarifa_prueba) > 0)) falta.push('la tarifa de prueba');
+  if (falta.length) return toast('Falta ' + falta.join(', ').replace(/, ([^,]*)$/, ' y $1'));
+  _n3Cargando[id] = true;
+  var btn = $('p2Btn'); if (btn) { btn.disabled = true; btn.textContent = 'Generando…'; }
+  try {
+    if (!(await p2Guardar(id, true))) throw new Error('no se guardaron los datos');
+    var num = c.contrato_no;
+    if (!num) {
+      var ra = await sb.rpc('amazon_asignar_contrato', { p_cliente: id });
+      if (ra.error) throw new Error('No se pudo asignar el número de contrato: ' + ra.error.message);
+      num = ra.data; c.contrato_no = num;
+    }
+    var PDFLib = await n3CargarLib();
+    var rf = await fetch(P2_SRC + '?v=' + AMZ_VERSION, { cache: 'no-store' });
+    if (!rf.ok) throw new Error('No se encontró la plantilla ' + P2_SRC);
+    var out = await p2Rellenar(PDFLib, await rf.arrayBuffer(), p2Valores(c, num, d));
+    if (window._p2Blob[id]) { try { URL.revokeObjectURL(window._p2Blob[id].url); } catch (e) { } }
+    window._p2Blob[id] = { url: URL.createObjectURL(new Blob([out], { type: 'application/pdf' })), archivo: num + '_Contrato-Prueba-Nivel-2_' + String(c.empresa || '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.pdf' };
+    var rd = await sb.from('amazon_dosieres').insert({ cliente_id: id, tipo: 'contrato_prueba_n2', generado_por: ME ? ME.email : null });
+    if (rd.error) toast('Contrato generado, pero no se pudo registrar: ' + rd.error.message);
+    await eventoAudit('paquete_contrato', 'Contrato de prueba Nivel 2 generado · ' + num + ' · ' + c.empresa + ' · US$' + d.tarifa_prueba + ' · ' + (d.fecha_inicio || '—') + ' a ' + (d.fecha_fin || '—'), { cliente_id: id });
+    toast('Contrato de prueba Nivel 2 generado · ' + num);
+    delete window._n3Hist[id];
+    await loadAll(); render();
+  } catch (e) {
+    console.error(e); toast('Error: ' + (e && e.message ? e.message : e));
+    if (btn) { btn.disabled = false; btn.textContent = 'Generar contrato de prueba'; }
+  } finally { _n3Cargando[id] = false; }
+}
+
+function ctTipoDe(c) { return window._ctTipo[c.id] || ((c.contrato_datos && c.contrato_datos.tipo === 'prueba_n2') ? 'prueba_n2' : 'estandar'); }
+function ctCambiarTipo(id, t) { window._ctTipo[id] = t; render(); }
+
+n3CargarHist = async function (id) {
+  try {
+    var r = await sb.from('amazon_dosieres').select('id,tipo,numero_seq,generado_por,created_at').eq('cliente_id', id).in('tipo', ['contrato', 'contrato_n3', 'contrato_prueba_n2']).order('created_at', { ascending: false }).limit(5);
+    window._n3Hist[id] = r.error ? [] : (r.data || []);
+  } catch (e) { window._n3Hist[id] = []; }
+  if (DETALLE === id) render();
+};
+
+(function () {
+  var panel0 = ctPanelHTML;
+  ctPanelHTML = function (c) {
+    var t = ctTipoDe(c), id = c.id;
+    var chips = '<div class="p2-tipo"><span class="p2-tipo-l">Tipo de contrato</span>' +
+      '<button type="button" class="chip' + (t === 'estandar' ? ' on' : '') + '" onclick="ctCambiarTipo(\'' + id + '\',\'estandar\')">Contrato de Servicios + Anexos</button>' +
+      '<button type="button" class="chip' + (t === 'prueba_n2' ? ' on' : '') + '" onclick="ctCambiarTipo(\'' + id + '\',\'prueba_n2\')">Prueba Nivel 2 · 1 mes</button></div>';
+    if (t !== 'prueba_n2') return chips + panel0(c);
+    var hist = window._n3Hist[id], ult = Array.isArray(hist) && hist.length ? hist[0] : null, b = window._p2Blob[id];
+    var estado = c.contrato_firmado_at ? '<span class="pg-pill ok">Firmado · ' + ui.esc(fmtD(c.contrato_firmado_at)) + '</span>'
+      : (ult ? '<span class="pg-pill warn">Enviado a firma · ' + ui.esc(new Date(ult.created_at).toLocaleDateString('es-CO', { day: '2-digit', month: 'short' })) + '</span>' : '<span class="pg-pill fin">Sin generar</span>');
+    var datos = ui.datos([
+      { l: 'Contrato N.º', v: c.contrato_no ? '<span class="mono">' + ui.esc(c.contrato_no) + '</span>' : '<span style="color:var(--pg-muted)">se asigna al generar</span>' },
+      { l: 'Tipo', v: 'Prueba Nivel 2 · 1 mes', txt: true },
+      { l: 'Estado', v: estado }
+    ]);
+    var doc = '<div class="n3-lista"><div class="n3-doc"><div class="n3-doc-n">1</div><div class="n3-doc-t">Contrato de Prueba Nivel 2 · con Anexos A y B (5 págs.)' +
+      (b ? '<div class="n3-doc-f mono">' + ui.esc(b.archivo) + '</div>' : '') + '</div>' +
+      (b ? '<div class="n3-doc-a"><a class="pg-btn sm secondary" href="' + b.url + '" target="_blank" rel="noopener">Abrir</a> <a class="pg-btn sm" href="' + b.url + '" download="' + ui.esc(b.archivo) + '">Descargar</a></div>' : '') + '</div></div>';
+    var aviso = '<div class="n3-aviso ok">Llena o corrige los datos y genera. Se guardan en el cliente para la próxima vez. El PDF sale con los campos editables: si algo cambia después (por ejemplo una fecha), se corrige en el mismo PDF o aquí y se vuelve a generar.</div>';
+    var btn = '<button type="button" class="pg-btn" id="p2Btn" onclick="p2Generar(\'' + id + '\')">' + (ult || b ? 'Volver a generar' : 'Generar contrato de prueba') + ' <span class="a">→</span></button> ' +
+      '<button type="button" class="pg-btn secondary" onclick="p2Guardar(\'' + id + '\')">Guardar datos</button>';
+    var firmado = '<div class="n3-firma"><label>Firmado el</label><input type="date" id="n3Firmado" value="' + ui.esc(c.contrato_firmado_at || '') + '">' +
+      '<button type="button" class="pg-btn sm secondary" onclick="n3GuardarFirmado(\'' + id + '\')">Guardar</button>' +
+      (c.contrato_firmado_at ? '<span class="linkish" onclick="n3GuardarFirmado(\'' + id + '\', true)">quitar</span>' : '') + '</div>';
+    return chips + datos + doc + aviso + p2FormHTML(c) + '<div class="n3-acciones">' + btn + '</div>' + firmado;
+  };
+})();
+
+(function () {
+  var st = document.createElement('style');
+  st.textContent = '.p2-tipo{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:2px 0 14px}.p2-tipo-l{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--pg-muted);margin-right:4px}' +
+    '.p2-tipo .chip{border:1px solid var(--pg-line);background:#fff;border-radius:999px;padding:6px 12px;font-size:12.5px;cursor:pointer;color:var(--pg-txt)}.p2-tipo .chip.on{background:var(--pg-ink);color:#fff;border-color:var(--pg-ink)}' +
+    '.p2-form{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;margin-top:12px}.p2-form .p2-full{grid-column:1/-1}' +
+    '.p2-sec{grid-column:1/-1;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--pg-mint-deep);margin:10px 0 2px}' +
+    '@media(max-width:520px){.p2-form{grid-template-columns:1fr}}';
   document.head.appendChild(st);
 })();
 
