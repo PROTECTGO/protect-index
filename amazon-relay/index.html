@@ -739,7 +739,7 @@ const SB_URL='https://hivpqsepwsfmafamxkzy.supabase.co';
 const SB_KEY='sb_publishable_Kak00GbGVt2K3yGh6IBZvw_99IybVvt';
 const sb=window.supabase.createClient(SB_URL,SB_KEY,{db:{schema:'portal'}});
 /* ===== v6 ===== */
-const PGV_VERSION=19; // v19 - Ronda 16: Rentabilidad > Statements (solo dirección): vista previa por periodo, Borrador > Aprobado > Enviado a FAM > Pagado, candado en la base; la casilla 10 Liquidación Operyx entra aquí. Antes: v18 - Ronda 15
+const PGV_VERSION=20; // v20 - Ronda 17: contrato y anexos para todo cliente recurrente (nivel Básico/Plus/Premium + modelo de cobro membresía / % / membresía + %, montos libres). Antes: v19 - Ronda 16: Rentabilidad > Statements (solo dirección): vista previa por periodo, Borrador > Aprobado > Enviado a FAM > Pagado, candado en la base; la casilla 10 Liquidación Operyx entra aquí. Antes: v18 - Ronda 15
 let CARGADO_EN=Date.now();
 let RENT=[], RENOV=[], RENOV_RES=null, CONFIG={}, TRM=4000, ERRORES={}, ES_DIR=false;
 let MES_SEL=new Date().getMonth();
@@ -8884,6 +8884,428 @@ function r16Notificar(st) {
     }
   });
 }
+
+
+
+/* =====================================================================
+   AMAZON RELAY · v20 · RONDA 17 (24-nov-2026)
+   Contrato para cualquier cliente recurrente, cualquier nivel y cualquier
+   modelo de cobro:
+   1) Formulario: Nivel de servicio (Básico / Plus / Premium) + Modelo de cobro
+      (Membresía semanal por cuenta · Porcentaje del gross con mínimo opcional ·
+      Membresía + porcentaje). Montos libres; nada obliga a poner porcentaje.
+   2) Cobros: "Membresía + porcentaje" se calcula igual en el cobro semanal.
+   3) Ficha: bloque "Contrato y anexos" para todo cliente recurrente:
+      Contrato de Servicios + Anexos A (términos comerciales, se llena solo),
+      B, C y D, y el paquete completo en un solo PDF. Numeración PG-AR-AAAA-###.
+   Estas definiciones sobrescriben a las anteriores del archivo.
+   ===================================================================== */
+AMZ_VERSION = 20;
+
+var R17_NIVELES = { basico: 'Básico', plus: 'Plus', premium: 'Premium' };
+var R17_NIVEL_TXT = { basico: 'Básico · gestión de cuenta y disputas', plus: 'Plus · scorecard + operación ligera', premium: 'Premium · despacho completo' };
+function r17Memb(c) { return Number(c && c.membresia_semanal) || 0; }
+/* modelo del contrato: a membresía · b porcentaje · c porcentaje con mínimo · d membresía + porcentaje */
+function r17Modelo(c) {
+  if (!c || c.tipo_relacion === 'puntual') return null;
+  var t = c.esquema_tipo || 'fija';
+  if (t === 'fija') return 'a';
+  if (t === 'porcentaje_piso') return 'c';
+  if (t === 'porcentaje') return r17Memb(c) > 0 ? 'd' : 'b';
+  return null;
+}
+var R17_MODELO_TXT = { a: 'Membresía semanal', b: 'Porcentaje del gross', c: 'Porcentaje con mínimo', d: 'Membresía + porcentaje' };
+
+/* ---------------------------------------------------------- 2 · esquema, etiquetas, nivel */
+(function () {
+  var calc1 = calcMontoEsquema, lab1 = esquemaLabel;
+  calcMontoEsquema = function (c, gross) {
+    gross = Number(gross) || 0;
+    var m = r17Memb(c);
+    if (c && c.esquema_tipo === 'porcentaje' && m > 0) {
+      var pct = Number(c.esquema_pct) || 0, porPct = Math.round(pct * gross) / 100, tot = Math.round((m + porPct) * 100) / 100;
+      return { monto: tot, base: 'mixto', desglose: 'Membresía ' + fmt$(m) + ' + ' + pct + '% de ' + fmt$(gross) + ' = ' + fmt$(porPct) + ' → se cobra <b>' + fmt$(tot) + '</b>' };
+    }
+    var r = calc1(c, gross);
+    if (c && (c.esquema_tipo || 'fija') === 'fija' && c.tipo_relacion !== 'puntual') r.desglose = 'Membresía semanal ' + fmt$(r.monto);
+    return r;
+  };
+  esquemaLabel = function (c) {
+    if (!c) return '—';
+    if (c.tipo_relacion === 'puntual') return lab1(c);
+    var t = c.esquema_tipo || 'fija', pct = Number(c.esquema_pct) || 0;
+    if (t === 'fija') return 'Membresía ' + fmt$(c.tarifa_semanal || 0) + '/sem';
+    if (t === 'porcentaje' && r17Memb(c) > 0) return 'Membresía ' + fmt$(r17Memb(c)) + ' + ' + pct + '%';
+    if (t === 'porcentaje_piso') return pct + '% · mínimo ' + fmt$(c.esquema_piso || 0) + '/sem';
+    return pct + '% del gross';
+  };
+  nivelCliente = function (c) {
+    if (!c || c.tipo_relacion === 'puntual') return '';
+    return c.nivel_servicio && R17_NIVELES[c.nivel_servicio] ? R17_NIVELES[c.nivel_servicio] : '';
+  };
+  var et0 = r14EtiquetaCobro;
+  r14EtiquetaCobro = function (c) {
+    var r = et0(c);
+    if (!r) return r;
+    if (r === 'Tarifa semanal recurrente') return 'Membresía semanal';
+    var cl = c ? cli(c.cliente_id) : null;
+    if (cl && r17Modelo(cl) === 'd' && /^Comisión carga logística \(/.test(r)) return r.replace(/^Comisión carga logística \(/, 'Membresía + comisión (');
+    return r;
+  };
+})();
+
+/* ---------------------------------------------------------- 1 · formulario */
+(function () {
+  var form0 = clxFormHTML;
+  clxFormHTML = function (editC) {
+    var html = form0(editC);
+    var i = html.indexOf('<div id="blkRecurrente"'), fin = '<div class="pg-desglose" id="ncDesglose"></div></div>', j = html.indexOf(fin);
+    if (i < 0 || j < 0) return html;
+    var e = editC || {}, nuevo = !editC;
+    var rel = nuevo ? 'recurrente' : r13RelDe(e);
+    var mod = nuevo ? 'fija' : (r17Modelo(e) === 'a' ? 'fija' : (r17Modelo(e) === 'd' ? 'mixto' : (r17Modelo(e) ? 'porcentaje' : 'fija')));
+    var memb = nuevo ? '' : (mod === 'mixto' ? r17Memb(e) : (mod === 'fija' && Number(e.tarifa_semanal) > 0 ? e.tarifa_semanal : ''));
+    var pct = nuevo ? '' : (e.esquema_pct != null && Number(e.esquema_pct) > 0 ? e.esquema_pct : '');
+    var piso = nuevo ? '' : (e.esquema_tipo === 'porcentaje_piso' && e.esquema_piso ? e.esquema_piso : '');
+    var niv = nuevo ? '' : (e.nivel_servicio || '');
+    var opt = function (val, txt, sel) { return '<option value="' + val + '"' + (sel ? ' selected' : '') + '>' + txt + '</option>'; };
+    var sub = function (t) { return ' <span style="font-weight:400;text-transform:none">' + t + '</span>'; };
+    var blk = '<div id="blkRecurrente" class="' + (rel === 'puntual' ? 'hidden' : '') + '">' +
+      '<div class="frow2">' +
+        '<div class="field"><label>Nivel de servicio' + sub('(va en el contrato)') + '</label><select id="ncNivel" onchange="esquemaTipoChange()">' +
+          opt('', 'Escoger…', !niv) + opt('basico', R17_NIVEL_TXT.basico, niv === 'basico') + opt('plus', R17_NIVEL_TXT.plus, niv === 'plus') + opt('premium', R17_NIVEL_TXT.premium, niv === 'premium') + '</select></div>' +
+        '<div class="field"><label>Modelo de cobro</label><select id="ncEsquema" onchange="esquemaTipoChange()">' +
+          opt('fija', 'Membresía semanal (por cuenta)', mod === 'fija') + opt('porcentaje', 'Porcentaje del gross', mod === 'porcentaje') + opt('mixto', 'Membresía + porcentaje', mod === 'mixto') + '</select></div>' +
+      '</div>' +
+      '<div class="frow2">' +
+        '<div class="field" id="fMemb"><label>Membresía semanal $' + sub('(por cuenta · monto libre)') + '</label><input id="ncTarifa" type="number" step="0.01" min="0" value="' + memb + '" placeholder="Ej: 150" oninput="esquemaTipoChange()"></div>' +
+        '<div class="field" id="fPct"><label>Porcentaje del gross %' + sub('(el que se acuerde)') + '</label><input id="ncPct" type="number" step="0.01" min="0" value="' + pct + '" placeholder="Ej: 6" oninput="esquemaTipoChange()"></div>' +
+      '</div>' +
+      '<div class="frow2">' +
+        '<div class="field" id="fPiso"><label>Mínimo semanal $' + sub('(opcional · vacío = sin mínimo)') + '</label><input id="ncPiso" type="number" step="0.01" min="0" value="' + piso + '" oninput="esquemaTipoChange()"></div>' +
+        '<div class="field"><label># Camiones</label><input id="ncUnidades" type="number" min="1" value="' + (e.unidades_activas || 1) + '" oninput="esquemaTipoChange()"></div>' +
+      '</div>' +
+      '<div class="pg-desglose" id="ncDesglose"></div></div>';
+    return html.slice(0, i) + blk + html.slice(j + fin.length);
+  };
+})();
+r13FormObj = function () {
+  var t = $('ncEsquema') ? $('ncEsquema').value : 'fija';
+  var num = function (id) { var v = parseFloat(($(id) || {}).value); return isFinite(v) ? v : 0; };
+  var memb = num('ncTarifa'), pct = num('ncPct'), piso = num('ncPiso');
+  return {
+    tipo_relacion: $('ncRelacion') ? $('ncRelacion').value : 'recurrente',
+    modelo: t,
+    nivel_servicio: ($('ncNivel') && $('ncNivel').value) || null,
+    esquema_tipo: t === 'fija' ? 'fija' : (t === 'porcentaje' && piso > 0 ? 'porcentaje_piso' : 'porcentaje'),
+    esquema_pct: t === 'fija' ? 0 : pct,
+    esquema_piso: t === 'porcentaje' && piso > 0 ? piso : null,
+    unidades_activas: parseInt(($('ncUnidades') || {}).value, 10) || 1,
+    tarifa_semanal: t === 'fija' ? memb : 0,
+    membresia_semanal: t === 'mixto' ? memb : null
+  };
+};
+_cliEsqObjDeForm = r13FormObj;
+esquemaTipoChange = function () {
+  if (!$('ncRelacion')) return;
+  var o = r13FormObj(), punt = o.tipo_relacion === 'puntual', t = o.modelo;
+  if ($('blkRecurrente')) $('blkRecurrente').classList.toggle('hidden', punt);
+  if ($('fMemb')) $('fMemb').classList.toggle('hidden', t === 'porcentaje');
+  if ($('fPct')) $('fPct').classList.toggle('hidden', t === 'fija');
+  if ($('fPiso')) $('fPiso').classList.toggle('hidden', t !== 'porcentaje');
+  var d = $('ncDesglose'); if (!d || punt) return;
+  if ((t !== 'porcentaje' && !(o.tarifa_semanal > 0 || o.membresia_semanal > 0)) || (t !== 'fija' && !(o.esquema_pct > 0))) {
+    d.innerHTML = t === 'fija' ? 'Escribe la membresía semanal que se acordó con el cliente.' : (t === 'porcentaje' ? 'Escribe el porcentaje que se acordó con el cliente.' : 'Escribe la membresía semanal y el porcentaje que se acordaron.');
+    return;
+  }
+  var r = calcMontoEsquema(o, 3000);
+  d.innerHTML = 'Con este esquema, una semana con gross de $3,000 se cobraría <b>' + fmt$(r.monto) + '</b>' + (t === 'fija' ? ' (la membresía se cobra igual haya o no cargas)' : ' · ' + r.desglose);
+};
+
+crearCliente = async function () {
+  var empresa = ($('ncEmpresa').value || '').trim();
+  if (!empresa) return toast('Falta la empresa');
+  var o = r13FormObj(), editId = EDIT.cliente;
+  var g = function (id) { var el = $(id); return el ? (el.value || '').trim() || null : null; };
+  var orig = editId ? (cli(editId) || {}) : null;
+  var dotCambio = !editId || r14Dot(orig.dot) !== r14Dot(g('ncDot'));
+  var hit = dotCambio ? r14DotDe(g('ncDot'), editId) : null;
+  if (hit && (!editId || !hit.elim)) return r14AvisoDot(hit, g('ncDot'));
+  var row = {
+    empresa: empresa, dba: g('ncDba'), dot: g('ncDot'), mc: g('ncMc'), representante: g('ncRep'), telefono: g('ncTel'),
+    email: g('ncEmail'), codigos: g('ncCodigos'), notas: g('ncNotas'), tipo_relacion: o.tipo_relacion
+  };
+  if (o.tipo_relacion === 'puntual') {
+    Object.assign(row, { esquema_tipo: 'fija', tarifa_semanal: null, esquema_pct: null, esquema_piso: null, membresia_semanal: null, nivel_servicio: null });
+  } else {
+    if (o.modelo === 'fija' && !(o.tarifa_semanal > 0)) return toast('Escribe la membresía semanal');
+    if (o.modelo === 'porcentaje' && !(o.esquema_pct > 0)) return toast('Escribe el porcentaje');
+    if (o.modelo === 'mixto' && !(o.membresia_semanal > 0)) return toast('Escribe la membresía semanal');
+    if (o.modelo === 'mixto' && !(o.esquema_pct > 0)) return toast('Escribe el porcentaje');
+    Object.assign(row, {
+      esquema_tipo: o.esquema_tipo, unidades_activas: o.unidades_activas, nivel_servicio: o.nivel_servicio,
+      esquema_pct: o.esquema_tipo === 'fija' ? null : o.esquema_pct,
+      esquema_piso: o.esquema_tipo === 'porcentaje_piso' ? o.esquema_piso : null,
+      tarifa_semanal: o.esquema_tipo === 'fija' ? o.tarifa_semanal : null,
+      membresia_semanal: o.modelo === 'mixto' ? o.membresia_semanal : null
+    });
+  }
+  if (esDir() && $('ncPctOperyx')) {
+    var pv = $('ncPctOperyx').value.trim(), p = pv === '' ? null : Number(pv);
+    if (p != null && !(p >= 0 && p <= 100)) return toast('El % de Operyx va de 0 a 100');
+    row.pct_operyx = p;
+  }
+  var r;
+  if (editId) r = await sb.from('amazon_clientes').update(row).eq('id', editId).select().single();
+  else r = await sb.from('amazon_clientes').insert(row).select().single();
+  if (r.error) return toast('Error: ' + r.error.message);
+  var nuevoId = editId || (r.data && r.data.id);
+  var det = o.tipo_relacion === 'puntual' ? 'eventual' : 'recurrente · ' + (o.nivel_servicio ? R17_NIVELES[o.nivel_servicio] + ' · ' : '') + esquemaLabel(Object.assign({}, row));
+  await eventoAudit(editId ? 'editado' : 'cliente_creado', (editId ? 'Cliente editado: ' : 'Cliente registrado: ') + empresa + ' · ' + det, { cliente_id: nuevoId });
+  if (!editId) await r13BorrBorrar('cliente');
+  EDIT.cliente = null;
+  toast(editId ? 'Cliente actualizado' : 'Cliente registrado');
+  await loadAll(); render();
+};
+R13_FORMS.cliente.ids = ['ncEmpresa', 'ncDot', 'ncRelacion', 'ncNivel', 'ncEsquema', 'ncTarifa', 'ncUnidades', 'ncPct', 'ncPiso', 'ncPctOperyx', 'ncCodigos', 'ncDba', 'ncMc', 'ncRep', 'ncTel', 'ncEmail', 'ncNotas'];
+
+/* ---------------------------------------------------------- 3 · contrato y anexos */
+/* coordenadas medidas al construir las plantillas (origen arriba-izquierda, carta 612x792) */
+var CT_CAMPOS = {"anexo_a":[{"p":1,"x":173.25,"yTop":167.8,"size":8.5,"bold":true,"key":"num"},{"p":1,"x":76,"yTop":233.3,"size":8.5,"key":"empresa","maxW":292,"min":5.5},{"p":1,"x":376,"yTop":233.3,"size":8.5,"key":"dba","maxW":172,"min":5.5},{"p":1,"x":76,"yTop":255.3,"size":8.5,"key":"dot","maxW":112,"min":5.5},{"p":1,"x":196,"yTop":255.3,"size":8.5,"key":"mc","maxW":112,"min":5.5},{"p":1,"x":316,"yTop":255.3,"size":8.5,"key":"representante","maxW":232,"min":5.5},{"p":1,"x":76,"yTop":277.3,"size":8.5,"key":"telefono","maxW":172,"min":5.5},{"p":1,"x":256,"yTop":277.3,"size":8.5,"key":"email","maxW":292,"min":5.5},{"p":1,"x":76,"yTop":318.8,"size":8.5,"key":"fecha","maxW":142,"min":5.5},{"p":1,"x":226,"yTop":318.8,"size":8.5,"key":"inicio","maxW":142,"min":5.5},{"p":1,"x":376,"yTop":318.8,"size":8.5,"key":"plazo","maxW":172,"min":5.5},{"p":1,"x":77.2,"yTop":353.2,"size":8,"bold":true,"key":"nv_basico","check":true},{"p":1,"x":77.2,"yTop":374.1,"size":8,"bold":true,"key":"nv_plus","check":true},{"p":1,"x":77.2,"yTop":395.0,"size":8,"bold":true,"key":"nv_premium","check":true},{"p":1,"x":77.2,"yTop":436.4,"size":8,"bold":true,"key":"m_a","check":true},{"p":1,"x":77.2,"yTop":451.4,"size":8,"bold":true,"key":"m_b","check":true},{"p":1,"x":77.2,"yTop":466.4,"size":8,"bold":true,"key":"m_c","check":true},{"p":1,"x":77.2,"yTop":481.4,"size":8,"bold":true,"key":"m_d","check":true},{"p":1,"x":468.78,"yTop":436.1,"size":8.5,"key":"a_memb","bold":true,"maxW":81.22,"min":5.5},{"p":1,"x":463.49,"yTop":451.1,"size":8.5,"key":"b_pct","bold":true,"maxW":86.51,"min":5.5},{"p":1,"x":402.77,"yTop":466.1,"size":8.5,"key":"c_pct","bold":true,"maxW":62.23,"min":5.5},{"p":1,"x":505.63,"yTop":466.1,"size":8.5,"key":"c_min","bold":true,"maxW":44.37,"min":5.5},{"p":1,"x":411.42,"yTop":481.1,"size":8.5,"key":"d_memb","bold":true,"maxW":53.58,"min":5.5},{"p":1,"x":489.55,"yTop":481.1,"size":8.5,"key":"d_pct","bold":true,"maxW":60.45,"min":5.5},{"p":1,"x":217.61,"yTop":498.1,"size":8.5,"key":"unidades","bold":true,"maxW":67.39,"min":5.5},{"p":1,"x":419.65,"yTop":498.1,"size":8.5,"key":"base_min","bold":false,"maxW":130.35,"min":5.5},{"p":1,"x":76,"yTop":568.0,"size":7.5,"key":"notas","maxW":472,"min":5.5},{"p":2,"x":76,"yTop":150.3,"size":8,"key":"op_rutas","maxW":472,"min":5.5},{"p":2,"x":76,"yTop":174.3,"size":8,"key":"op_equipo","maxW":472,"min":5.5},{"p":2,"x":76,"yTop":198.3,"size":8,"key":"op_disp","maxW":472,"min":5.5},{"p":2,"x":76,"yTop":222.3,"size":8,"key":"op_limites","maxW":472,"min":5.5},{"p":2,"x":76,"yTop":371.3,"size":8,"key":"ct_op","maxW":232,"min":5.5},{"p":2,"x":316,"yTop":371.3,"size":8,"key":"ct_fact","maxW":232,"min":5.5},{"p":2,"x":431,"yTop":425.5,"size":8.5,"bold":true,"key":"empresa","maxW":118,"min":5.5}],"anexo_d":[{"p":1,"x":173.25,"yTop":167.8,"size":8.5,"bold":true,"key":"num"},{"p":1,"x":76,"yTop":203.8,"size":8.5,"key":"ident_d","maxW":470,"min":5.5}],"contrato":[{"p":1,"x":173.25,"yTop":167.8,"size":8.5,"bold":true,"key":"num"},{"p":1,"right":540,"yTop":169.4,"size":7.5,"key":"ident","maxW":225},{"p":9,"x":431,"yTop":187.6,"size":8.5,"bold":true,"key":"empresa","maxW":110,"min":5.5}],"acceso":[{"p":1,"x":173.25,"yTop":167.8,"size":8.5,"bold":true,"key":"num"},{"p":1,"x":431,"yTop":534.1,"size":8.5,"bold":true,"key":"empresa","maxW":110,"min":5.5}],"ach":[{"p":1,"x":173.25,"yTop":167.8,"size":8.5,"bold":true,"key":"num"},{"p":1,"x":78,"yTop":200.5,"size":9,"key":"empresa","maxW":440},{"p":1,"x":152,"yTop":537.6,"size":8.5,"key":"empresa","maxW":145,"min":6}]};
+var CT_DOCS = [
+  { k: 'contrato', n: 1, nombre: 'Contrato de Servicios', archivo: 'Contrato-Servicios', src: 'docs/contrato/1-contrato-servicios.pdf' },
+  { k: 'anexo_a', n: 2, nombre: 'Anexo A · Términos comerciales', archivo: 'Anexo-A-Terminos', src: 'docs/contrato/2-anexo-a-terminos.pdf' },
+  { k: 'acceso', n: 3, nombre: 'Anexo B · Acceso a la cuenta Relay', archivo: 'Anexo-B-Acceso-Relay', src: 'docs/contrato/3-anexo-b-acceso-relay.pdf' },
+  { k: 'ach', n: 4, nombre: 'Anexo C · Autorización ACH', archivo: 'Anexo-C-ACH', src: 'docs/contrato/4-anexo-c-autorizacion-ach.pdf' },
+  { k: 'anexo_d', n: 5, nombre: 'Anexo D · Garantía personal', archivo: 'Anexo-D-Garantia', src: 'docs/contrato/5-anexo-d-garantia-personal.pdf' }
+];
+CT_DOCS.forEach(function (d) { d.campos = CT_CAMPOS[d.k] || []; });
+
+function ctAplica(c) { return !!c && r13RelDe(c) !== 'puntual'; }
+n3EsNivel3 = ctAplica;   /* clxPostRender usa este nombre para cargar el historial */
+
+function ctUsd(n) { return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function ctPct(n) { return String(Math.round(Number(n || 0) * 100) / 100); }
+function ctFechaUS(iso) { if (!iso) return ''; var p = String(iso).slice(0, 10).split('-'); return p.length === 3 ? p[1] + '/' + p[2] + '/' + p[0] : ''; }
+function ctHoyCT() { try { return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); } catch (e) { return new Date().toISOString().slice(0, 10); } }
+function ctLimpio(s) { return String(s == null ? '' : s).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?'); }
+
+function ctFalta(c) {
+  var f = [], m = r17Modelo(c);
+  if (!c.empresa) f.push('la empresa');
+  if (!c.dot) f.push('el DOT');
+  if (!c.nivel_servicio) f.push('el nivel de servicio');
+  if (m === 'a' && !(Number(c.tarifa_semanal) > 0)) f.push('la membresía semanal');
+  if (m === 'd' && !(r17Memb(c) > 0)) f.push('la membresía semanal');
+  if ((m === 'b' || m === 'c' || m === 'd') && !(Number(c.esquema_pct) > 0)) f.push('el porcentaje');
+  return f;
+}
+
+function ctValores(c, contratoNo, extra) {
+  var emp = String(c.empresa || '').trim(), m = r17Modelo(c);
+  var ident = 'Carrier / Transportista: ' + emp + (c.dot ? ' · DOT ' + c.dot : '') + (c.mc ? ' · MC ' + c.mc : '');
+  var v = {
+    contratoNo: contratoNo, num: contratoNo, empresa: emp, ident: ident, ident_d: emp + (c.dot ? ' · USDOT ' + c.dot : '') + (c.mc ? ' · MC ' + c.mc : ''),
+    dba: c.dba || '', dot: c.dot || '', mc: c.mc || '', representante: c.representante || '', telefono: c.telefono || '', email: c.email || '',
+    fecha: ctFechaUS(extra.vigencia), inicio: ctFechaUS(extra.inicio), plazo: 'Two (2) months / Dos (2) meses · Sec. 6.1',
+    unidades: String(Number(c.unidades_activas) || 1), notas: extra.notas || ''
+  };
+  if (c.nivel_servicio) v['nv_' + c.nivel_servicio] = 'X';
+  if (m) v['m_' + m] = 'X';
+  if (m === 'a') { v.a_memb = ctUsd(c.tarifa_semanal); v.base_min = 'Weekly Membership, per account / Membresía, por cuenta'; }
+  if (m === 'b') { v.b_pct = ctPct(c.esquema_pct); v.base_min = 'None / Ninguno'; }
+  if (m === 'c') { v.c_pct = ctPct(c.esquema_pct); v.c_min = ctUsd(c.esquema_piso); v.base_min = 'Per week, per account / Por semana, por cuenta'; }
+  if (m === 'd') { v.d_memb = ctUsd(r17Memb(c)); v.d_pct = ctPct(c.esquema_pct); v.base_min = 'Weekly Membership, per account / Membresía, por cuenta'; }
+  return v;
+}
+
+async function ctRellenar(PDFLib, bytes, doc, valores) {
+  var pdf = await PDFLib.PDFDocument.load(bytes);
+  var reg = await pdf.embedFont(PDFLib.StandardFonts.Helvetica);
+  var bold = await pdf.embedFont(PDFLib.StandardFonts.HelveticaBold);
+  var tinta = PDFLib.rgb(0.08, 0.10, 0.14);
+  var pages = pdf.getPages();
+  doc.campos.forEach(function (f) {
+    var txt = valores[f.key]; if (!txt) return;
+    txt = ctLimpio(txt);
+    var pg = pages[f.p - 1]; if (!pg) return;
+    var font = f.bold ? bold : reg, size = f.size;
+    var w = font.widthOfTextAtSize(txt, size);
+    if (f.maxW) {
+      var min = f.min || 6;
+      while (w > f.maxW && size > min) { size -= 0.25; w = font.widthOfTextAtSize(txt, size); }
+      while (w > f.maxW && txt.length > 4) { txt = txt.slice(0, -2) + '.'; w = font.widthOfTextAtSize(txt, size); }
+    }
+    var x = (f.right != null) ? f.right - w : f.x;
+    pg.drawText(txt, { x: x, y: pg.getHeight() - f.yTop, size: size, font: font, color: tinta });
+  });
+  pdf.setTitle(doc.nombre + ' · ' + (valores.contratoNo || ''));
+  pdf.setAuthor('ProtectGo Services LLC');
+  return await pdf.save();
+}
+
+n3CargarHist = async function (id) {
+  try {
+    var r = await sb.from('amazon_dosieres').select('id,tipo,numero_seq,generado_por,created_at').eq('cliente_id', id).in('tipo', ['contrato', 'contrato_n3']).order('created_at', { ascending: false }).limit(5);
+    window._n3Hist[id] = r.error ? [] : (r.data || []);
+  } catch (e) { window._n3Hist[id] = []; }
+  if (DETALLE === id) render();
+};
+
+function ctPanelHTML(c) {
+  var id = c.id;
+  var hist = window._n3Hist[id];
+  var ult = Array.isArray(hist) && hist.length ? hist[0] : null;
+  var blobs = window._n3Blobs[id] || null;
+  var falta = ctFalta(c), m = r17Modelo(c);
+  var estado;
+  if (c.contrato_firmado_at) estado = '<span class="pg-pill ok">Firmado · ' + ui.esc(fmtD(c.contrato_firmado_at)) + '</span>';
+  else if (ult) estado = '<span class="pg-pill warn">Enviado a firma · ' + ui.esc(new Date(ult.created_at).toLocaleDateString('es-CO', { day: '2-digit', month: 'short' })) + '</span>';
+  else estado = '<span class="pg-pill fin">Sin generar</span>';
+
+  var datos = ui.datos([
+    { l: 'Contrato N.º', v: c.contrato_no ? '<span class="mono">' + ui.esc(c.contrato_no) + '</span>' : '<span style="color:var(--pg-muted)">se asigna al generar</span>' },
+    { l: 'Nivel de servicio', v: c.nivel_servicio ? ui.esc(R17_NIVELES[c.nivel_servicio]) : null, txt: true },
+    { l: 'Modelo de cobro', v: m ? ui.esc(esquemaLabel(c)) : null, txt: true },
+    { l: 'Estado', v: estado },
+    { l: 'Última generación', v: ult ? ui.esc(String(ult.generado_por || '—').split('@')[0] + ' · ' + new Date(ult.created_at).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })) : null, txt: true }
+  ]);
+
+  var fila = function (d, b) {
+    return '<div class="n3-doc"><div class="n3-doc-n">' + d.n + '</div><div class="n3-doc-t">' + ui.esc(d.nombre) +
+      (b ? '<div class="n3-doc-f mono">' + ui.esc(b.archivo) + '</div>' : '') + '</div>' +
+      (b ? '<div class="n3-doc-a"><a class="pg-btn sm secondary" href="' + b.url + '" target="_blank" rel="noopener">Abrir</a> <a class="pg-btn sm" href="' + b.url + '" download="' + ui.esc(b.archivo) + '">Descargar</a></div>' : '') +
+      '</div>';
+  };
+  var lista = CT_DOCS.map(function (d) { return fila(d, blobs && blobs.find(function (x) { return x.k === d.k; })); }).join('');
+  var paq = blobs && blobs.find(function (x) { return x.k === 'paquete'; });
+  if (paq) lista += fila({ n: '★', nombre: 'Paquete completo · los 5 en un solo PDF' }, paq);
+
+  var aviso = falta.length
+    ? '<div class="n3-aviso">Para generar el contrato falta ' + ui.esc(falta.join(', ').replace(/, ([^,]*)$/, ' y $1')) + '. Complétalo en "Registrar cliente / editar", abajo.</div>'
+    : '<div class="n3-aviso ok">El Anexo A sale lleno con el nivel, el modelo de cobro y las cifras de este cliente. Firmas, iniciales, parámetros de operación, servicios iniciales, datos bancarios y la garantía quedan en blanco para llenar y firmar.</div>';
+
+  var form = falta.length ? '' :
+    '<div class="ct-form">' +
+      '<div class="field"><label>Fecha de vigencia</label><input type="date" id="ctVig" value="' + ctHoyCT() + '"></div>' +
+      '<div class="field"><label>Fecha de inicio del servicio <span style="font-weight:400;text-transform:none">(opcional)</span></label><input type="date" id="ctIni"></div>' +
+      '<div class="field ct-full"><label>Condiciones especiales <span style="font-weight:400;text-transform:none">(opcional · sale en el Anexo A)</span></label><input id="ctNotas" maxlength="150" placeholder="Ej: primer mes sin cargo de setup"></div>' +
+    '</div>';
+
+  var btn = falta.length ? '' :
+    '<button type="button" class="pg-btn" id="n3Btn" onclick="ctGenerar(\'' + id + '\')">' + (ult || blobs ? 'Volver a generar' : 'Generar contrato y anexos') + ' <span class="a">→</span></button>' +
+    (blobs ? ' <button type="button" class="pg-btn secondary" onclick="ctDescargarPaquete(\'' + id + '\')">Descargar paquete completo</button>' : '');
+
+  var firmado = '<div class="n3-firma"><label>Firmado el</label><input type="date" id="n3Firmado" value="' + ui.esc(c.contrato_firmado_at || '') + '">' +
+    '<button type="button" class="pg-btn sm secondary" onclick="n3GuardarFirmado(\'' + id + '\')">Guardar</button>' +
+    (c.contrato_firmado_at ? '<span class="linkish" onclick="n3GuardarFirmado(\'' + id + '\', true)">quitar</span>' : '') + '</div>';
+
+  return datos + '<div class="n3-lista">' + lista + '</div>' + aviso + form + '<div class="n3-acciones">' + btn + '</div>' + firmado;
+}
+
+async function ctGenerar(id) {
+  var c = cli(id); if (!c) return;
+  var falta = ctFalta(c);
+  if (falta.length) return toast('Falta ' + falta.join(', '));
+  if (_n3Cargando[id]) return;
+  _n3Cargando[id] = true;
+  var extra = { vigencia: ($('ctVig') && $('ctVig').value) || ctHoyCT(), inicio: ($('ctIni') && $('ctIni').value) || '', notas: (($('ctNotas') && $('ctNotas').value) || '').trim() };
+  var btn = $('n3Btn'); if (btn) { btn.disabled = true; btn.textContent = 'Generando…'; }
+  try {
+    var contratoNo = c.contrato_no;
+    if (!contratoNo) {
+      var ra = await sb.rpc('amazon_asignar_contrato', { p_cliente: id });
+      if (ra.error) throw new Error('No se pudo asignar el número de contrato: ' + ra.error.message);
+      contratoNo = ra.data; c.contrato_no = contratoNo;
+    }
+    var PDFLib = await n3CargarLib();
+    var valores = ctValores(c, contratoNo, extra);
+    var salida = [], todos = await PDFLib.PDFDocument.create();
+    for (var i = 0; i < CT_DOCS.length; i++) {
+      var d = CT_DOCS[i];
+      var rf = await fetch(d.src + '?v=' + AMZ_VERSION, { cache: 'no-store' });
+      if (!rf.ok) throw new Error('No se encontró la plantilla ' + d.src);
+      var out = await ctRellenar(PDFLib, await rf.arrayBuffer(), d, valores);
+      var hecho = await PDFLib.PDFDocument.load(out);
+      (await todos.copyPages(hecho, hecho.getPageIndices())).forEach(function (pg) { todos.addPage(pg); });
+      salida.push({ k: d.k, nombre: d.nombre, archivo: contratoNo + '_' + d.n + '_' + d.archivo + '.pdf', url: URL.createObjectURL(new Blob([out], { type: 'application/pdf' })) });
+    }
+    todos.setTitle('Amazon Relay Services Agreement · ' + contratoNo + ' · ' + ctLimpio(c.empresa)); todos.setAuthor('ProtectGo Services LLC');
+    var paq = await todos.save();
+    salida.push({ k: 'paquete', nombre: 'Paquete completo', archivo: contratoNo + '_Paquete-Completo_' + String(c.empresa || '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.pdf', url: URL.createObjectURL(new Blob([paq], { type: 'application/pdf' })) });
+    (window._n3Blobs[id] || []).forEach(function (b) { try { URL.revokeObjectURL(b.url); } catch (e) { } });
+    window._n3Blobs[id] = salida;
+    var rd = await sb.from('amazon_dosieres').insert({ cliente_id: id, tipo: 'contrato', generado_por: ME ? ME.email : null });
+    if (rd.error) toast('Documentos generados, pero no se pudo registrar: ' + rd.error.message);
+    await eventoAudit('paquete_contrato', 'Contrato y anexos generados · ' + contratoNo + ' · ' + c.empresa + ' · ' + R17_NIVELES[c.nivel_servicio] + ' · ' + esquemaLabel(c), { cliente_id: id });
+    toast('Contrato y anexos generados · ' + contratoNo);
+    delete window._n3Hist[id];
+    await loadAll(); render();
+  } catch (e) {
+    console.error(e); toast('Error: ' + (e && e.message ? e.message : e));
+    if (btn) { btn.disabled = false; btn.textContent = 'Generar contrato y anexos'; }
+  } finally { _n3Cargando[id] = false; }
+}
+n3Generar = ctGenerar;
+
+function ctDescargarPaquete(id) {
+  var b = (window._n3Blobs[id] || []).find(function (x) { return x.k === 'paquete'; });
+  if (!b) return toast('Primero genera el contrato');
+  var a = document.createElement('a'); a.href = b.url; a.download = b.archivo; document.body.appendChild(a); a.click(); a.remove();
+}
+
+n3GuardarFirmado = async function (id, quitar) {
+  var inp = $('n3Firmado');
+  var val = quitar ? null : ((inp && inp.value) || null);
+  if (!quitar && !val) return toast('Pon la fecha de firma');
+  var r = await sb.from('amazon_clientes').update({ contrato_firmado_at: val }).eq('id', id);
+  if (r.error) return toast('Error: ' + r.error.message);
+  await eventoAudit('paquete_contrato', val ? 'Contrato firmado el ' + val : 'Se quitó la fecha de firma del contrato', { cliente_id: id });
+  toast(val ? 'Fecha de firma guardada' : 'Fecha de firma retirada');
+  await loadAll(); render();
+};
+
+/* ficha: "Contrato y anexos" para todo cliente recurrente */
+clxFichaHTML = function (c) {
+  var id = c.id;
+  var pol = clxPolizasInfo(c);
+  var datosHTML = ui.datos([
+    { l: 'Representante', v: c.representante ? ui.esc(c.representante) : null, txt: true },
+    { l: 'Correo', v: c.email ? ui.esc(c.email) : null, txt: true },
+    { l: 'Teléfono', v: c.telefono ? ui.esc(c.telefono) : null },
+    { l: 'Nivel de servicio', v: nivelCliente(c) ? ui.esc(nivelCliente(c)) : null },
+    { l: 'Esquema', v: ui.esc(esquemaLabel(c)) },
+    { l: 'Unidades activas', v: ui.int(c.unidades_activas || 1) },
+    { l: 'Pólizas con ProtectGo', v: pol.polizas },
+    { l: 'Primer vencimiento', v: pol.primerVenc }
+  ]);
+  var cobrosCli = COBROS.filter(function (x) { return x.cliente_id === id; })
+    .slice().sort(function (a, b) { return new Date(b.periodo_desde || b.created_at || 0) - new Date(a.periodo_desde || a.created_at || 0); });
+  var cobrosHTML = cobrosCli.length ? cobrosCli.map(clxCardCobro).join('') : ui.vacio('Este cliente no tiene cobros todavía. Su cifra es <b>$0</b>.');
+  var invCli = INVOICES.filter(function (x) { return x.cliente_id === id; });
+  var invHTML = invCli.length ? invCli.map(clxCardInvoice).join('') : ui.vacio('Sin invoices para este cliente.');
+  var eventos = (window._cliEventosFor === id && Array.isArray(window._eventos)) ? window._eventos : null;
+  var trazaLista = eventos === null
+    ? '<div style="color:var(--pg-muted);font-size:12.5px">Cargando trazabilidad…</div>'
+    : (eventos.length
+      ? eventos.map(function (e) { return '<div class="evt"><div class="dot"></div><div>' + ui.esc(e.detalle || e.tipo) + '<div class="w">' + ui.esc(e.quien || '') + ' · ' + new Date(e.created_at).toLocaleString('es-CO') + '</div></div></div>'; }).join('')
+      : '<div style="color:var(--pg-muted);font-size:12.5px">Sin eventos todavía.</div>');
+  var trazaHTML = trazaLista + '<div style="margin-top:12px"><input id="notaTxt" placeholder="Agregar nota…" style="width:100%;border:1px solid var(--pg-line);border-radius:9px;padding:8px 11px;font-size:13px"><button class="pg-btn sm" style="margin-top:8px" onclick="agregarNota(\'' + id + '\')">Guardar nota</button></div>';
+  var bloques = [{ tit: 'Ficha', html: datosHTML }];
+  if (ctAplica(c)) bloques.push({ tit: 'Contrato y anexos', html: ctPanelHTML(c) });
+  bloques.push({ tit: 'Cobros del cliente', html: cobrosHTML });
+  bloques.push({ tit: 'Invoices', html: invHTML });
+  bloques.push({ tit: 'Trazabilidad', html: trazaHTML });
+  bloques.push({ tit: 'Registrar cliente / editar', html: '<div class="pb">' + clxFormHTML(c) + '</div>' });
+  return ui.ficha(bloques, id);
+};
+
+(function () {
+  var st = document.createElement('style');
+  st.textContent = '.ct-form{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin-top:12px}.ct-form .ct-full{grid-column:1/-1}' +
+    '@media(max-width:520px){.ct-form{grid-template-columns:1fr}}';
+  document.head.appendChild(st);
+})();
 
 </script>
 </body>
