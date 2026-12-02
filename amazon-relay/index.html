@@ -739,7 +739,7 @@ const SB_URL='https://hivpqsepwsfmafamxkzy.supabase.co';
 const SB_KEY='sb_publishable_Kak00GbGVt2K3yGh6IBZvw_99IybVvt';
 const sb=window.supabase.createClient(SB_URL,SB_KEY,{db:{schema:'portal'}});
 /* ===== v6 ===== */
-const PGV_VERSION=22; // v22 - Ronda 17c: Prueba Nivel 2 más simple (solo fechas, horario y pago a la vista). Antes: v21 - Ronda 17b: contrato de Prueba Nivel 2 en la ficha (datos editables guardados en el cliente). Antes: v20 - Ronda 17: contrato y anexos para todo cliente recurrente (nivel Básico/Plus/Premium + modelo de cobro membresía / % / membresía + %, montos libres). Antes: v19 - Ronda 16: Rentabilidad > Statements (solo dirección): vista previa por periodo, Borrador > Aprobado > Enviado a FAM > Pagado, candado en la base; la casilla 10 Liquidación Operyx entra aquí. Antes: v18 - Ronda 15
+const PGV_VERSION=23; // v23 - Ronda 18: Statements con selector de mes (estado Abierto / Borrador / Cerrado) y un solo botón Cerrar mes y liquidar con FAM. Antes: v22 - Ronda 17c: Prueba Nivel 2 más simple (solo fechas, horario y pago a la vista). Antes: v21 - Ronda 17b: contrato de Prueba Nivel 2 en la ficha (datos editables guardados en el cliente). Antes: v20 - Ronda 17: contrato y anexos para todo cliente recurrente (nivel Básico/Plus/Premium + modelo de cobro membresía / % / membresía + %, montos libres). Antes: v19 - Ronda 16: Rentabilidad > Statements (solo dirección): vista previa por periodo, Borrador > Aprobado > Enviado a FAM > Pagado, candado en la base; la casilla 10 Liquidación Operyx entra aquí. Antes: v18 - Ronda 15
 let CARGADO_EN=Date.now();
 let RENT=[], RENOV=[], RENOV_RES=null, CONFIG={}, TRM=4000, ERRORES={}, ES_DIR=false;
 let MES_SEL=new Date().getMonth();
@@ -9625,6 +9625,197 @@ p2FormHTML = function (c) {
     '.p2-mas{margin:6px 0 4px;border:1px solid var(--pg-line);border-radius:10px;padding:8px 12px;background:#fff}' +
     '.p2-mas summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--pg-txt)}.p2-mas summary span{font-weight:400;color:var(--pg-muted);margin-left:6px}' +
     '.p2-mas .p2-form{margin-top:8px}';
+  document.head.appendChild(st);
+})();
+
+
+
+/* =====================================================================
+   AMAZON RELAY · v23 · RONDA 18 (2-dic-2026)
+   Rentabilidad › Statements (dirección):
+   1) Selector de mes (sep-2026 → mes en curso) con su estado:
+      🟢 Abierto · 🟢 En curso · 🟡 Borrador · 🔒 Cerrado (en FAM / pagado).
+      Semana vencida y Rango siguen como excepción.
+   2) Un solo botón "🔒 Cerrar mes y liquidar con FAM": arma (o rearma, si
+      FAM validó algo después) el statement del periodo, lo aprueba (sella
+      sus cobros) y se lo envía a FAM en un paso (rpc amazon_liq_cerrar).
+   ===================================================================== */
+AMZ_VERSION = 23;
+
+var R23_MESES_TXT = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+function r23MesPrevio() { var h = r16D(r16Hoy()); var a = new Date(h.getFullYear(), h.getMonth() - 1, 1); return r16ISO(a).slice(0, 7); }
+function r23Limites(ym) { var y = +ym.slice(0, 4), m = +ym.slice(5, 7); return { desde: r16ISO(new Date(y, m - 1, 1)), hasta: r16ISO(new Date(y, m, 0)) }; }
+function r23NombreMes(ym) { return R23_MESES_TXT[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4); }
+function r23Meses() {
+  var out = [], h = r16Hoy().slice(0, 7), y = 2026, m = 9;
+  while (true) { var ym = y + '-' + String(m).padStart(2, '0'); out.push(ym); if (ym >= h) break; m++; if (m > 12) { m = 1; y++; } }
+  return out.reverse();
+}
+/* statement vigente (no descartado) que cubre exactamente ese periodo */
+function r23StDe(desde, hasta) {
+  return (LIQ || []).find(function (s) { return s.ciclo !== 'descartado' && s.desde === desde && s.hasta === hasta && s.tipo !== 'semanal'; }) || null;
+}
+function r23Estado(ym) {
+  var L = r23Limites(ym), st = r23StDe(L.desde, L.hasta);
+  if (st) {
+    var c = r16Ciclo(st);
+    if (c === 'borrador') return { k: 'borr', ico: '🟡', txt: 'Borrador', st: st };
+    if (c === 'aprobado') return { k: 'cerr', ico: '🔒', txt: 'Cerrado · falta enviar a FAM', st: st };
+    if (c === 'pagado') return { k: 'cerr', ico: '🔒', txt: 'Cerrado · pagado', st: st };
+    return { k: 'cerr', ico: '🔒', txt: 'Cerrado · en FAM', st: st };
+  }
+  if (L.hasta >= r16Hoy()) return { k: 'curso', ico: '🟢', txt: 'En curso', st: null };
+  return { k: 'abierto', ico: '🟢', txt: 'Abierto', st: null };
+}
+if (!R16_PER.mes) R16_PER.mes = r23MesPrevio();
+
+(function () {
+  var rango0 = r16Rango;
+  r16Rango = function (tipo) {
+    if (tipo === 'mes') return r23Limites(R16_PER.mes || r23MesPrevio());
+    return rango0(tipo);
+  };
+})();
+function r23Mes(ym) { R16_PER.tipo = 'mes'; R16_PER.mes = ym; R16_PREV_KEY = ''; R16_PREV = null; render(); }
+
+/* ---------------------------------------------------------- generador */
+(function () {
+  var prev0 = r16PreviewHTML;
+  r16PreviewHTML = function () {
+    var p = r16Periodo(), esMes = R16_PER.tipo === 'mes';
+    var est = esMes ? r23Estado(R16_PER.mes) : null;
+    var stPer = r23StDe(p.desde, p.hasta);
+    /* mes ya cerrado: se muestra su statement (PDF, Excel, estado en FAM) */
+    if (stPer && r16Ciclo(stPer) !== 'borrador') {
+      return '<div class="r23cerrado">🔒 <b>' + esc(stPer.numero) + '</b> · este periodo ya está cerrado y sellado. Lo que FAM valide tarde de este periodo entra en el próximo cierre, marcado como rezagado.</div>' + r16CardHTML(stPer);
+    }
+    var html = prev0();
+    var P = R16_PREV;
+    if (!P) return html;
+    var borr = (LIQ || []).find(function (s) { return s.ciclo === 'borrador'; }) || null;
+    var borrEste = borr && borr.desde === p.desde && borr.hasta === p.hasta;
+    var nuevos = P.cobros || 0;
+    var cuerpoBorr = '';
+    if (borrEste) {
+      cuerpoBorr = '<div class="r23borr">🟡 Ya hay un borrador de este periodo: <b>' + esc(borr.numero) + '</b> · ' + (borr.cobros || 0) + ' cobro(s) · ' + fmt$(borr.total_operyx) + ' a Operyx.' +
+        (nuevos ? ' Además FAM validó <b>' + nuevos + ' cobro(s) más</b> (' + fmt$(P.operyx) + ' a Operyx): al cerrar, el borrador se rearma y entran todos.' : '') + '</div>';
+    }
+    var terminado = p.hasta < r16Hoy() || (!esMes && p.hasta <= r16Hoy());
+    var puede = terminado && (borrEste || nuevos > 0) && !(borr && !borrEste);
+    var porQue;
+    if (!terminado) porQue = esMes ? 'El mes todavía no ha terminado: se cierra desde el día 1 del mes siguiente.' : 'El periodo no puede terminar después de hoy.';
+    else if (borr && !borrEste) porQue = 'Hay un borrador abierto de otro periodo (' + esc(borr.numero) + '): ciérralo o descártalo primero.';
+    else if (!borrEste && !nuevos) porQue = 'No hay cobros validados pendientes de liquidar en este periodo.';
+    else porQue = 'Sella los cobros (no se pueden editar ni eliminar) y se lo envía a FAM (Jeff) para que le pague a Operyx. No se reabre.';
+    var lbl = esMes ? '🔒 Cerrar ' + esc(r23NombreMes(R16_PER.mes).toLowerCase()) + ' y liquidar con FAM' : '🔒 Cerrar y liquidar con FAM';
+    var boton = '<div class="r16crear r23crear"><button type="button" class="pg-btn mint" data-r23="cerrar"' + (puede ? '' : ' disabled') + '>' + lbl + '</button><span>' + porQue + '</span></div>';
+    html = html.replace(/<div class="r16crear">[\s\S]*$/, '');
+    if (borrEste) {   /* las cifras grandes muestran el mes completo: borrador + lo validado después */
+      var m2 = function (v) { return Number(v) ? ui.money2(Number(v)) : '—'; };
+      var tg = (Number(borr.gross) || 0) + (Number(P.gross) || 0), tf = (Number(borr.fees) || 0) + (Number(P.fees) || 0);
+      var tp = (Number(borr.total_protectgo) || 0) + (Number(P.protectgo) || 0), to = (Number(borr.total_operyx) || 0) + (Number(P.operyx) || 0);
+      var big = '<div class="r16big"><div><span>Gross total recaudado</span><b>' + m2(tg) + '</b><small>' + ((borr.cobros || 0) + nuevos) + ' cobro(s) · fees ' + m2(tf) + '</small></div>' +
+        '<div><span>Retención ProtectGo</span><b>' + m2(tp) + '</b><small>margen de la agencia</small></div>' +
+        '<div class="op"><span>Neto a pagar a Operyx · Juan Pablo</span><b>' + m2(to) + '</b><small>lo que se liquida al cerrar</small></div></div>';
+      html = html.replace(/<div class="r16big">[\s\S]*?<\/small><\/div><\/div>/, big +
+        (nuevos ? '<div class="r16fuera" style="margin:0 0 8px">Detalle de lo validado después del borrador (lo del borrador está en su tarjeta, abajo, y en su PDF):</div>' : ''));
+    }
+    return cuerpoBorr + html + boton;
+  };
+})();
+
+/* la tarjeta del borrador también cierra y envía en un paso */
+(function () {
+  var card0 = r16CardHTML;
+  r16CardHTML = function (s) {
+    return card0(s).replace(/<button type="button" class="pg-btn sm mint" data-r16="aprobar" data-id="([^"]+)">Aprobar y Cerrar Statement<\/button>/,
+      '<button type="button" class="pg-btn sm mint" data-r23="cerrarst" data-id="$1">🔒 Cerrar y liquidar con FAM</button>');
+  };
+})();
+
+/* ---------------------------------------------------------- la vista: selector de mes */
+(function () {
+  var vs0 = vStatements;
+  vStatements = function () {
+    var html = vs0();
+    var per = R16_PER.tipo, p = r16Periodo();
+    var opts = r23Meses().map(function (ym) {
+      var e = r23Estado(ym);
+      return '<option value="' + ym + '"' + (per === 'mes' && R16_PER.mes === ym ? ' selected' : '') + '>' + esc(r23NombreMes(ym)) + ' · ' + e.ico + ' ' + esc(e.txt) + '</option>';
+    }).join('');
+    var e = per === 'mes' ? r23Estado(R16_PER.mes) : null;
+    var pill = e ? '<span class="r23pill ' + e.k + '">' + e.ico + ' ' + esc(e.txt) + (e.st ? ' · ' + esc(e.st.numero) : '') + '</span>' : '';
+    var sel = '<div class="r16per r23per">' +
+      '<label class="r23mes"><span>Mes</span><select onchange="r23Mes(this.value)"' + (per === 'mes' ? '' : ' class="off"') + '>' + (per === 'mes' ? '' : '<option value="" selected>Escoge un mes…</option>') + opts + '</select></label>' + pill +
+      '<button type="button" class="chip' + (per === 'semana' ? ' on' : '') + '" data-r16per="semana">Semana vencida</button>' +
+      '<button type="button" class="chip' + (per === 'rango' ? ' on' : '') + '" data-r16per="rango">Rango</button>' +
+      '<span class="r16fuera" style="margin:0">' + esc(r16FechaCorta(p.desde)) + ' → ' + esc(r16FechaCorta(p.hasta)) + '</span></div>';
+    html = html.replace(/<div class="r16per" role="tablist">[\s\S]*?<\/span><\/div>/, sel);
+    html = html.replace('El cierre normal es el mes vencido; semana y rango son para excepciones (por ejemplo, pagar a mitad de mes).',
+      'Escoge el mes: ves su estado y lo que entra. El cierre normal es el mes; semana y rango son para excepciones.');
+    html = html.replace('Nada le llega a FAM hasta que lo apruebas y le das "Enviar a FAM".', 'Nada le llega a FAM hasta que le das "Cerrar y liquidar con FAM".');
+    return html;
+  };
+})();
+
+/* ---------------------------------------------------------- acción única */
+function r23Cerrar(desde, hasta, tipo, titulo, resumen) {
+  pgConfirm({
+    titulo: titulo, peligro: false, textoBoton: 'Sí, cerrar y enviar a FAM',
+    cuerpo: resumen + '<br><br>Al confirmar, en un solo paso:<br>' +
+      '1 · se arma el statement del periodo con todo lo que FAM ya validó;<br>' +
+      '2 · sus cobros pasan a <b>Pagado · cerrado</b> y quedan <b>sellados</b>;<br>' +
+      '3 · le llega el aviso a <b>FAM (Jeff)</b> con la liquidación y el PDF, para pagarle a Operyx.<br><br>No se reabre: si algo queda mal, se ajusta en el próximo cierre.',
+    onOk: async function () {
+      var r = await sb.rpc('amazon_liq_cerrar', { p_desde: desde, p_hasta: hasta, p_tipo: tipo });
+      if (r.error) return toast('Error: ' + r.error.message);
+      var d = r.data || {};
+      await r16Despues(d.numero + ' cerrado y enviado a FAM · ' + (d.cobros || 0) + ' cobro(s) · ' + fmt$(d.total_operyx) + ' a Operyx');
+    }
+  });
+}
+document.addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('[data-r23]');
+  if (!b) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (b.disabled) return;
+  if (b.dataset.r23 === 'cerrar') {
+    var p = r16Periodo(), P = R16_PREV || {}, esMes = R16_PER.tipo === 'mes';
+    var borr = (LIQ || []).find(function (s) { return s.ciclo === 'borrador' && s.desde === p.desde && s.hasta === p.hasta; });
+    var n = (P.cobros || 0) + (borr ? (borr.cobros || 0) : 0), op = (Number(P.operyx) || 0) + (borr ? Number(borr.total_operyx) || 0 : 0);
+    return r23Cerrar(p.desde, p.hasta, R16_PER.tipo,
+      esMes ? '¿Cerrar ' + esc(r23NombreMes(R16_PER.mes).toLowerCase()) + ' y liquidar con FAM?' : '¿Cerrar el periodo y liquidar con FAM?',
+      'Periodo: <b>' + esc(r16FechaCorta(p.desde)) + ' → ' + esc(r16FechaCorta(p.hasta)) + '</b><br>Cobros: <b>' + n + '</b> · Neto a Operyx: <b>' + fmt$(op) + '</b>');
+  }
+  if (b.dataset.r23 === 'cerrarst') {
+    var st = (LIQ || []).find(function (s) { return s.id === b.dataset.id; }); if (!st) return;
+    return r23Cerrar(st.desde, st.hasta, st.periodo_tipo || 'mes', '¿Cerrar ' + esc(st.numero) + ' y liquidar con FAM?',
+      esc(r16LabelPeriodo(st)) + '<br>Cobros: <b>' + (st.cobros || 0) + '</b> · Neto a Operyx: <b>' + fmt$(st.total_operyx) + '</b> (si FAM validó algo más del periodo, entra también)');
+  }
+}, true);
+
+/* aviso del Resumen: el borrador se cierra y envía en un paso */
+r13BannerHTML = function () {
+  var p = r13LiqPend(); if (!p.length) return '';
+  return p.map(function (st) {
+    var txt = st.ciclo === 'borrador' ? esc(st.numero) + ' está listo: ciérralo y liquídalo con FAM' : esc(st.numero) + ' está aprobado: falta enviarlo a FAM';
+    return '<div class="r13ban" onclick="nav(\'liquidacion\')" role="button" tabindex="0"><span>🔔</span><div><b>' + txt + '</b> · Neto a Operyx ' + fmt$(st.total_operyx) +
+      '<div class="d">' + esc(r16LabelPeriodo(st)) + ' · ' + (st.cobros || 0) + ' cobro(s)</div></div><span class="a">Abrir →</span></div>';
+  }).join('');
+};
+
+(function () {
+  var st = document.createElement('style');
+  st.textContent = '.r23per{flex-wrap:wrap;gap:8px;align-items:center}' +
+    '.r23mes{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--pg-muted,#5f7382)}' +
+    '.r23mes select{font:inherit;font-size:13.5px;font-weight:600;text-transform:none;letter-spacing:0;color:var(--txt,#1B2D3A);padding:7px 10px;border:1px solid var(--pg-line,#e7edf2);border-radius:9px;background:#fff;max-width:100%}' +
+    '.r23mes select.off{color:var(--pg-muted,#5f7382);font-weight:400}' +
+    '.r23pill{display:inline-block;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:#E4F2EB;color:#1a7a68}' +
+    '.r23pill.borr{background:#FBF1D8;color:#8A6A14}.r23pill.cerr{background:#1B2D3A;color:#fff}' +
+    '.r23borr{font-size:12.5px;padding:9px 12px;border-radius:10px;background:#FBF1D8;color:#6b5210;margin:0 0 12px;line-height:1.5}' +
+    '.r23cerrado{font-size:12.5px;padding:9px 12px;border-radius:10px;background:#EEF2F5;color:var(--txt,#1B2D3A);margin:0 0 12px;line-height:1.5}' +
+    '.r23crear .pg-btn{font-size:14px}' +
+    '[data-r23="cerrar"]:disabled{opacity:.4;cursor:not-allowed;filter:grayscale(1)}';
   document.head.appendChild(st);
 })();
 
