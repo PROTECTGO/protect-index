@@ -739,7 +739,7 @@ const SB_URL='https://hivpqsepwsfmafamxkzy.supabase.co';
 const SB_KEY='sb_publishable_Kak00GbGVt2K3yGh6IBZvw_99IybVvt';
 const sb=window.supabase.createClient(SB_URL,SB_KEY,{db:{schema:'portal'}});
 /* ===== v6 ===== */
-const PGV_VERSION=23; // v23 - Ronda 18: Statements con selector de mes (estado Abierto / Borrador / Cerrado) y un solo botón Cerrar mes y liquidar con FAM. Antes: v22 - Ronda 17c: Prueba Nivel 2 más simple (solo fechas, horario y pago a la vista). Antes: v21 - Ronda 17b: contrato de Prueba Nivel 2 en la ficha (datos editables guardados en el cliente). Antes: v20 - Ronda 17: contrato y anexos para todo cliente recurrente (nivel Básico/Plus/Premium + modelo de cobro membresía / % / membresía + %, montos libres). Antes: v19 - Ronda 16: Rentabilidad > Statements (solo dirección): vista previa por periodo, Borrador > Aprobado > Enviado a FAM > Pagado, candado en la base; la casilla 10 Liquidación Operyx entra aquí. Antes: v18 - Ronda 15
+const PGV_VERSION=24; // v24 - Ronda 18b: Juan Pablo (amazonaud@) también ve Statements y cierra el mes y liquida con FAM. Antes: v23 - Ronda 18: Statements con selector de mes (estado Abierto / Borrador / Cerrado) y un solo botón Cerrar mes y liquidar con FAM. Antes: v22 - Ronda 17c: Prueba Nivel 2 más simple (solo fechas, horario y pago a la vista). Antes: v21 - Ronda 17b: contrato de Prueba Nivel 2 en la ficha (datos editables guardados en el cliente). Antes: v20 - Ronda 17: contrato y anexos para todo cliente recurrente (nivel Básico/Plus/Premium + modelo de cobro membresía / % / membresía + %, montos libres). Antes: v19 - Ronda 16: Rentabilidad > Statements (solo dirección): vista previa por periodo, Borrador > Aprobado > Enviado a FAM > Pagado, candado en la base; la casilla 10 Liquidación Operyx entra aquí. Antes: v18 - Ronda 15
 let CARGADO_EN=Date.now();
 let RENT=[], RENOV=[], RENOV_RES=null, CONFIG={}, TRM=4000, ERRORES={}, ES_DIR=false;
 let MES_SEL=new Date().getMonth();
@@ -9817,6 +9817,68 @@ r13BannerHTML = function () {
     '.r23crear .pg-btn{font-size:14px}' +
     '[data-r23="cerrar"]:disabled{opacity:.4;cursor:not-allowed;filter:grayscale(1)}';
   document.head.appendChild(st);
+})();
+
+
+/* =====================================================================
+   AMAZON RELAY · v24 · RONDA 18b (3-dic-2026)
+   Decisión de Andrés: Juan Pablo (amazonaud@, Operyx) también cierra el
+   mes. Ve Rentabilidad › Statements con el selector de mes y el botón
+   "Cerrar mes y liquidar con FAM" (la base ya se lo permite: R18b).
+   Los botones de FAM (registrar pago, código, correo a Jeff) no le salen.
+   ===================================================================== */
+AMZ_VERSION = 24;
+
+function r24Juanpa() { return ((ME && ME.email) || '').toLowerCase() === 'amazonaud@protectgoservices.com'; }
+function r24PuedeSt() { return esDir() || r24Juanpa(); }
+
+(function () {
+  var c0 = r13CargarExtra;
+  r13CargarExtra = async function () {
+    var out = await c0.apply(this, arguments);
+    if (!esDir() && r24Juanpa()) {
+      try {
+        var r = await sb.from('amazon_statements').select('*').eq('tipo', 'mensual').order('desde', { ascending: false });
+        LIQ = r.error ? [] : (r.data || []);
+      } catch (e) { LIQ = []; }
+    }
+    return out;
+  };
+})();
+
+r16TabsHTML = function () {
+  if (!r24PuedeSt()) return '';
+  return '<div class="r16tabs" role="tablist"><button type="button" class="chip' + (R16_TAB === 'rent' ? ' on' : '') + '" data-r16tab="rent" role="tab">Rentabilidad</button>' +
+    '<button type="button" class="chip' + (R16_TAB === 'st' ? ' on' : '') + '" data-r16tab="st" role="tab">Statements' + (r16PorHacer() ? ' <span class="n">' + r16PorHacer() + '</span>' : '') + '</button></div>';
+};
+
+(function () {
+  var vr = vReportes;
+  vReportes = function () {
+    var html = vr.apply(this, arguments);
+    if (esDir() || !r24Juanpa()) return html;
+    var i = html.indexOf('</h1>');
+    if (i < 0) return r16TabsHTML() + html;
+    var j = html.indexOf('</div>', html.indexOf('pg-sub', i));
+    var k = j > 0 ? j + 6 : i + 5;
+    return html.slice(0, k) + r16TabsHTML() + html.slice(k);
+  };
+  var rr = render;
+  render = function () {
+    if (VIEW === 'reportes' && R16_TAB === 'st' && !esDir() && r24Juanpa()) {
+      var M = $('vista');
+      M.innerHTML = vStatements();
+      try { ui.mount(M); if ($('pie')) $('pie').textContent = ui.sello(CARGADO_EN); } catch (e) { }
+      return;
+    }
+    return rr.apply(this, arguments);
+  };
+  var card = r16CardHTML;
+  r16CardHTML = function (s) {
+    var h = card(s);
+    if (esDir()) return h;
+    return h.replace(/<button[^>]*data-liq="(pagar|codigo|correo)"[^>]*>[\s\S]*?<\/button>/g, '');
+  };
 })();
 
 </script>
