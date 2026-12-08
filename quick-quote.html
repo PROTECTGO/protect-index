@@ -4464,7 +4464,7 @@
       panel=el("div",{"class":"qq-panel"});
       panel.innerHTML='<header><h3 id="qqPanelTitle">Mis Quotes</h3><button class="qq-b alt" data-act="closepanel">Cerrar</button></header><div style="padding:10px 14px 0"><input id="qqSearch" placeholder="Buscar: cliente, # quote…" autocomplete="off" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid #d8e0de;border-radius:8px;font-size:13px;font-family:inherit;"></div><div class="qq-list" id="qqList"></div>';
       document.body.appendChild(panel);
-      panel.querySelector("#qqSearch").addEventListener("input",function(){ var qv=this.value.toLowerCase(); panel.querySelectorAll(".qq-item").forEach(function(it){ it.style.display=it.textContent.toLowerCase().indexOf(qv)>=0?"":"none"; }); });
+      panel.querySelector("#qqSearch").addEventListener("input",function(){ var qv=this.value; clearTimeout(window.__qqSrchT); window.__qqSrchT=setTimeout(function(){ loadList(qv,false); },300); }); /* v16: busca en la base, no solo en lo cargado */
 
       overlay=el("div",{"class":"qq-ov"});
       overlay.innerHTML='<div class="qq-card">'+
@@ -4721,21 +4721,32 @@ pgRevisarNovedades(sb,'general');
           else { var qi=document.getElementById("metaQuote"); if(qi){ qi.value=r.data.quote_number; qi.dispatchEvent(new Event("input",{bubbles:true})); } }
           showToast("Guardada como "+r.data.quote_number+" ✓");
         } else showToast("Quote guardada ✓"); }); }
-    function openPanel(){ panel.classList.add("open"); var ttl=document.getElementById("qqPanelTitle"); if(ttl) ttl.textContent=(EDITORES.indexOf((userEmail||"").toLowerCase())>=0)?"Todas las Quotes":"Mis Quotes"; var srch=document.getElementById("qqSearch"); if(srch) srch.value=""; var list=document.getElementById("qqList"); list.innerHTML='<div class="qq-empty">Cargando…</div>';
-      sb.from("quick_quotes").select("id,account_name,quote_number,status,updated_at").order("updated_at",{ascending:false}).then(function(r){
+    /* v16 (8-dic-2026): la lista ya no depende del tope de 1.000 filas de Supabase. Carga por paginas de 300 (mas recientes primero),
+       boton "Cargar mas" al final, y el buscador consulta la base por cliente o # de quote, asi aparece cualquier quote por vieja que sea. */
+    var QQ_PAGE=300, qqOff=0, qqQ="", qqSeq=0;
+    function openPanel(){ panel.classList.add("open"); var ttl=document.getElementById("qqPanelTitle"); if(ttl) ttl.textContent=(EDITORES.indexOf((userEmail||"").toLowerCase())>=0)?"Todas las Quotes":"Mis Quotes"; var srch=document.getElementById("qqSearch"); if(srch) srch.value=""; loadList("",false); }
+    function qqItem(it){ var d=el("div",{"class":"qq-item"});
+      var when=it.updated_at?new Date(it.updated_at).toLocaleString():"";
+      d.innerHTML='<div class="nm"></div><div class="mt"></div><div class="row2"><span class="mt"></span><button class="qq-del" data-del="'+it.id+'">Eliminar</button></div>';
+      d.querySelector(".nm").textContent=it.account_name||"(sin nombre)";
+      d.querySelectorAll(".mt")[0].textContent=(it.quote_number||"")+"   ·   "+(it.status||"");
+      d.querySelectorAll(".mt")[1].textContent=when;
+      d.addEventListener("click",function(e){ if(e.target.closest("[data-del]")) return; openQuote(it.id); });
+      d.querySelector("[data-del]").addEventListener("click",function(e){ e.stopPropagation(); if(!confirm("¿Eliminar esta quote?")) return; sb.from("quick_quotes").delete().eq("id",it.id).then(function(rr){ if(rr.error){alert(rr.error.message);return;} if(currentId===it.id){ currentId=null; window.__qqCurrentId=null; } loadList(qqQ,false); }); });
+      return d; }
+    function loadList(q,append){ var list=document.getElementById("qqList"); if(!list) return;
+      q=String(q||"").replace(/[,()%*:"\\]/g," ").replace(/\s+/g," ").trim(); qqQ=q; var seq=++qqSeq;
+      if(!append){ qqOff=0; list.innerHTML='<div class="qq-empty">'+(q?"Buscando…":"Cargando…")+'</div>'; }
+      var more=list.querySelector(".qq-more"); if(more){ more.disabled=true; more.textContent="Cargando…"; }
+      var qy=sb.from("quick_quotes").select("id,account_name,quote_number,status,updated_at").order("updated_at",{ascending:false});
+      if(q) qy=qy.or("account_name.ilike.%"+q+"%,quote_number.ilike.%"+q+"%");
+      qy.range(qqOff,qqOff+QQ_PAGE-1).then(function(r){ if(seq!==qqSeq) return;
         if(r.error){ list.innerHTML='<div class="qq-empty">Error: '+r.error.message+'</div>'; return; }
-        var rows=r.data||[]; if(!rows.length){ list.innerHTML='<div class="qq-empty">Aún no tienes quotes guardadas.<br>Llena una y dale <b>Guardar</b>.</div>'; return; }
-        list.innerHTML="";
-        rows.forEach(function(it){ var d=el("div",{"class":"qq-item"});
-          var when=it.updated_at?new Date(it.updated_at).toLocaleString():"";
-          d.innerHTML='<div class="nm"></div><div class="mt"></div><div class="row2"><span class="mt"></span><button class="qq-del" data-del="'+it.id+'">Eliminar</button></div>';
-          d.querySelector(".nm").textContent=it.account_name||"(sin nombre)";
-          d.querySelectorAll(".mt")[0].textContent=(it.quote_number||"")+"   ·   "+(it.status||"");
-          d.querySelectorAll(".mt")[1].textContent=when;
-          d.addEventListener("click",function(e){ if(e.target.closest("[data-del]")) return; openQuote(it.id); });
-          d.querySelector("[data-del]").addEventListener("click",function(e){ e.stopPropagation(); if(!confirm("¿Eliminar esta quote?")) return; sb.from("quick_quotes").delete().eq("id",it.id).then(function(rr){ if(rr.error){alert(rr.error.message);return;} if(currentId===it.id){ currentId=null; window.__qqCurrentId=null; } openPanel(); }); });
-          list.appendChild(d);
-        });
+        var rows=r.data||[]; var mb=list.querySelector(".qq-more"); if(mb) mb.remove();
+        if(!append){ list.innerHTML=""; if(!rows.length){ var em=el("div",{"class":"qq-empty"}); if(q){ em.textContent="Sin resultados para \u201C"+q+"\u201D."; } else { em.innerHTML='Aún no tienes quotes guardadas.<br>Llena una y dale <b>Guardar</b>.'; } list.appendChild(em); return; } }
+        rows.forEach(function(it){ list.appendChild(qqItem(it)); });
+        qqOff+=rows.length;
+        if(rows.length===QQ_PAGE){ var btn=el("button",{"class":"qq-b alt qq-more"}); btn.textContent="Cargar más"; btn.style.cssText="display:block;margin:12px auto 18px;"; btn.addEventListener("click",function(){ loadList(qqQ,true); }); list.appendChild(btn); }
       }); }
     function openQuote(id){ showToast("Abriendo…"); sb.from("quick_quotes").select("data,user_id").eq("id",id).single().then(function(r){ if(r.error){ alert(r.error.message); return; } restore(r.data&&r.data.data?r.data.data:{}); var esEditor=EDITORES.indexOf((userEmail||"").toLowerCase())>=0; var mine=!r.data||!r.data.user_id||r.data.user_id===currentUserId||esEditor; currentId=mine?id:null; window.__qqCurrentId=currentId; panel.classList.remove("open"); showToast(mine?"Quote cargada ✓":"Quote de agente — al Guardar se crea tu copia"); window.scrollTo(0,0); }); }
 
@@ -4802,7 +4813,7 @@ pgRevisarNovedades(sb,'general');
 var PGV_URL="https://hivpqsepwsfmafamxkzy.supabase.co";
 var PGV_KEY="sb_publishable_Kak00GbGVt2K3yGh6IBZvw_99IybVvt";
 var PGV_ARCHIVO="quick-quote.html";
-var PGV_VERSION=15; // v15 (16-nov-2026) - Quick Quote: Account Name (Legal name / DBA), Owner Name, Owner Date of Birth, Owner License # (campo nuevo), Mailing Address y Parking Address son obligatorios en las quotes nuevas; sin ellos no guarda, no imprime ni descarga PDF. Se quita el campo Representative. Las quotes creadas antes del montaje quedan exentas (pedido de Brahian). // v14 - Quick Quote: el limite ya no se pierde al marcar reefer o simbolos (Hired / Non-owned); simbolos y reefer se imprimen debajo de la cobertura en los PDFs. // v13 - Protect Index: las direcciones internas del sitio pasan a relativas (el sitio ya no depende de como se llame el repo). Las que viajan por correo (recuperar contrasena, fotos de firma, sello de RRHH) quedan absolutas apuntando a protect-index.
+var PGV_VERSION=16; // v16 (8-dic-2026) - Mis Quotes: el buscador consulta la base por cliente o # de quote (antes solo filtraba las 1.000 mas recientes y las viejas no aparecian, ej. SMV QC-2026-0549); lista por paginas de 300 con boton Cargar mas. // v15 (16-nov-2026) - Quick Quote: Account Name (Legal name / DBA), Owner Name, Owner Date of Birth, Owner License # (campo nuevo), Mailing Address y Parking Address son obligatorios en las quotes nuevas; sin ellos no guarda, no imprime ni descarga PDF. Se quita el campo Representative. Las quotes creadas antes del montaje quedan exentas (pedido de Brahian). // v14 - Quick Quote: el limite ya no se pierde al marcar reefer o simbolos (Hired / Non-owned); simbolos y reefer se imprimen debajo de la cobertura en los PDFs. // v13 - Protect Index: las direcciones internas del sitio pasan a relativas (el sitio ya no depende de como se llame el repo). Las que viajan por correo (recuperar contrasena, fotos de firma, sello de RRHH) quedan absolutas apuntando a protect-index.
 try{document.addEventListener('input',function(){window.__pgTyped=1;window.__pgLastInput=Date.now();},true);}catch(e){}
 function pgvBanner(){if(!window.__pgTyped){try{location.reload(!0)}catch(e){location.reload()}return;}
   if(document.getElementById('pgvBar'))return;
