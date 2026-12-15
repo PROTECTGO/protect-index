@@ -515,6 +515,13 @@
       box-shadow: 0 0 0 4px rgba(34,154,130,.14);
     }
     .campo textarea { min-height: 5.5rem; resize: vertical; }
+    /* v18 · State Filing # en rojo para que destaque */
+    .campo.qq-filing-num > label { color: var(--danger); font-weight: 700; }
+    .campo.qq-filing-num > input { border-color: #e9a59d; background: var(--danger-soft); color: var(--danger); font-weight: 700; font-family: var(--font-mono); letter-spacing: .02em; }
+    .campo.qq-filing-num > input::placeholder { color: #d9867c; font-weight: 400; }
+    .campo.qq-filing-num > input:focus { border-color: var(--danger); box-shadow: 0 0 0 4px rgba(192,57,43,.14); }
+    .campo.qq-filing-num > .vd, body.modo-propuesta .campo.qq-filing-num > input { color: var(--danger) !important; font-weight: 700 !important; }
+    @media print { .campo.qq-filing-num > label, .campo.qq-filing-num > .vd, .campo.qq-filing-num > input { color: #c0392b !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
     .helper {
       font-size: 12px; color: var(--faint);
       margin: 6px 0 12px;
@@ -1778,7 +1785,8 @@
               </select>
             </div>
             <div class="campo"><label>Filing MC</label><select><option value="">—</option><option>Yes</option><option>No</option></select></div>
-            <div class="campo"><label>State Filing</label><input type="text" placeholder="State"></div>
+            <div class="campo"><label>State Filing</label><input type="text" placeholder="Yes / No" list="qqYesNo"><datalist id="qqYesNo"><option value="Yes"></option><option value="No"></option></datalist></div>
+            <div class="campo qq-filing-num"><label>State Filing #</label><input type="text" id="opStateFilingNum" placeholder="Filing number" autocomplete="off"></div>
             <div class="campo"><label>Years In Business</label><input type="text" id="opYears" placeholder="0"></div>
             <div class="campo"><label>Power Units</label><input type="text" id="opUnitsCount" placeholder="0"></div>
             <div class="campo"><label>Type Of Operation</label>
@@ -2916,7 +2924,7 @@
     function labelOf(c){ var l=c.querySelector("label"); if(!l) return ""; var n=l.childNodes[0]?l.childNodes[0].nodeValue:null; return (n||l.textContent||"").trim(); }
     function pairs(scope){ var out=[]; document.querySelectorAll(scope+" .campo").forEach(function(c){ var inp=c.querySelector("input,select,textarea"); var v=fval(inp); if(!v) return; out.push({l:labelOf(c),v:v,col:c.classList.contains("col3")?3:(c.classList.contains("col2")?2:1)}); }); return out; }
     function byLabel(scope,re){ var found=""; document.querySelectorAll(scope+" .campo").forEach(function(c){ if(found) return; if(re.test(labelOf(c))){ var v=fval(c.querySelector("input,select,textarea")); if(v) found=v; } }); return found; }
-    function kvHtml(arr){ if(!arr.length) return ""; var h='<div class="kv">'; arr.forEach(function(f){ var cc=f.col===3?" c3":(f.col===2?" c2":""); h+='<div class="f'+cc+'"><div class="l">'+esc(f.l)+'</div><div class="v">'+esc(f.v)+'</div></div>'; }); return h+'</div>'; }
+    function kvHtml(arr){ if(!arr.length) return ""; var h='<div class="kv">'; arr.forEach(function(f){ var cc=f.col===3?" c3":(f.col===2?" c2":""); var rojo=/^state filing #$/i.test(f.l)?' style="color:#c0392b;font-weight:700"':''; h+='<div class="f'+cc+'"><div class="l"'+rojo+'>'+esc(f.l)+'</div><div class="v"'+rojo+'>'+esc(f.v)+'</div></div>'; }); return h+'</div>'; }
     function tblRows(scope,n){ var rows=""; document.querySelectorAll(scope+" .rt-rows .rt-row").forEach(function(r){ var inps=r.querySelectorAll("input"); var vals=[],any=false; inps.forEach(function(i){ var v=(i.value||"").trim(); if(v) any=true; vals.push(v); }); if(!any) return; var tds=""; for(var k=0;k<n;k++){ tds+="<td>"+esc(vals[k]||"")+"</td>"; } rows+="<tr>"+tds+"</tr>"; }); return rows; }
 
     function buildDoc(){
@@ -4260,9 +4268,10 @@
           r.cells.forEach(function(c,i){
             var x = c.wide ? M : (M+i*(colW2+gap2));
             var w = c.wide ? CW : colW2;
-            doc.setFont("courier","bold"); doc.setFontSize(7.3); doc.setTextColor.apply(doc,FAINT);
+            var esFiling=/^state filing #$/i.test(String(c.l)); /* v18: State Filing # en rojo */
+            doc.setFont("courier","bold"); doc.setFontSize(7.3); doc.setTextColor.apply(doc,esFiling?RED:FAINT);
             doc.text(String(c.l).toUpperCase(), x, y+6);
-            doc.setFont("helvetica","normal"); doc.setFontSize(10.3); doc.setTextColor.apply(doc,INK);
+            doc.setFont("helvetica",esFiling?"bold":"normal"); doc.setFontSize(10.3); doc.setTextColor.apply(doc,esFiling?RED:INK);
             doc.text(c.lines, x, y+19);
             var vBottom=y+19+(c.lines.length-1)*12+5;
             dashedLine(x, vBottom, x+w);
@@ -4935,7 +4944,7 @@ pgRevisarNovedades(sb,'general');
 var PGV_URL="https://hivpqsepwsfmafamxkzy.supabase.co";
 var PGV_KEY="sb_publishable_Kak00GbGVt2K3yGh6IBZvw_99IybVvt";
 var PGV_ARCHIVO="quick-quote.html";
-var PGV_VERSION=17; // v17 (10-dic-2026) - Captura: unidades, trailers, conductores y loss runs se ven completos (antes el anio salia "2"). En computador la hoja se ensancha a 1120px y cada registro va en una fila con columnas a la medida. // v16 (8-dic-2026) - Mis Quotes: el buscador consulta la base por cliente o # de quote (antes solo filtraba las 1.000 mas recientes y las viejas no aparecian, ej. SMV QC-2026-0549); lista por paginas de 300 con boton Cargar mas. // v15 (16-nov-2026) - Quick Quote: Account Name (Legal name / DBA), Owner Name, Owner Date of Birth, Owner License # (campo nuevo), Mailing Address y Parking Address son obligatorios en las quotes nuevas; sin ellos no guarda, no imprime ni descarga PDF. Se quita el campo Representative. Las quotes creadas antes del montaje quedan exentas (pedido de Brahian). // v14 - Quick Quote: el limite ya no se pierde al marcar reefer o simbolos (Hired / Non-owned); simbolos y reefer se imprimen debajo de la cobertura en los PDFs. // v13 - Protect Index: las direcciones internas del sitio pasan a relativas (el sitio ya no depende de como se llame el repo). Las que viajan por correo (recuperar contrasena, fotos de firma, sello de RRHH) quedan absolutas apuntando a protect-index.
+var PGV_VERSION=18; // v18 (15-dic-2026) - Operation: campo nuevo "State Filing #" (numero del filing estatal) resaltado en rojo en pantalla y en los PDFs; State Filing sugiere Yes / No sin perder lo ya escrito. // v17 (10-dic-2026) - Captura: unidades, trailers, conductores y loss runs se ven completos (antes el anio salia "2"). En computador la hoja se ensancha a 1120px y cada registro va en una fila con columnas a la medida. // v16 (8-dic-2026) - Mis Quotes: el buscador consulta la base por cliente o # de quote (antes solo filtraba las 1.000 mas recientes y las viejas no aparecian, ej. SMV QC-2026-0549); lista por paginas de 300 con boton Cargar mas. // v15 (16-nov-2026) - Quick Quote: Account Name (Legal name / DBA), Owner Name, Owner Date of Birth, Owner License # (campo nuevo), Mailing Address y Parking Address son obligatorios en las quotes nuevas; sin ellos no guarda, no imprime ni descarga PDF. Se quita el campo Representative. Las quotes creadas antes del montaje quedan exentas (pedido de Brahian). // v14 - Quick Quote: el limite ya no se pierde al marcar reefer o simbolos (Hired / Non-owned); simbolos y reefer se imprimen debajo de la cobertura en los PDFs. // v13 - Protect Index: las direcciones internas del sitio pasan a relativas (el sitio ya no depende de como se llame el repo). Las que viajan por correo (recuperar contrasena, fotos de firma, sello de RRHH) quedan absolutas apuntando a protect-index.
 try{document.addEventListener('input',function(){window.__pgTyped=1;window.__pgLastInput=Date.now();},true);}catch(e){}
 function pgvBanner(){if(!window.__pgTyped){try{location.reload(!0)}catch(e){location.reload()}return;}
   if(document.getElementById('pgvBar'))return;
