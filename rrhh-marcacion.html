@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Recordatorio de marcación · RRHH · ProtectGo</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&family=Inter:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+:root{
+--navy:#002F3D; --navy-2:#0a5b54; --teal:#229A82; --teal-2:#1a7a68;
+--mint:#BADFCE; --mint-soft:#E4F2EB; --mint-ghost:#F2F8F5;
+--amber:#FFB400; --amber-soft:#fff7e0; --papel:#FAF9F5; --surface:#fff;
+--ambar:#D9A520; --indigo:#5B6BD6; --indigo-soft:#EEF0FB; --indigo-ink:#4352B8;
+--ink:#0D141A; --muted:#5a6a6e; --faint:#8a989a; --hairline:#d8e0de; --line:#e6ebe9;
+--grad:linear-gradient(135deg,var(--navy) 0%,var(--teal) 100%);
+--r-sm:10px; --r-md:14px; --r-lg:20px; --r-pill:999px;
+--shadow-2:0 8px 24px -10px rgba(0,47,61,.16),0 2px 4px rgba(0,47,61,.05);
+--shadow-3:0 28px 60px -28px rgba(0,47,61,.36),0 8px 20px -8px rgba(0,47,61,.10);
+--font-title:"Montserrat",system-ui,sans-serif; --font-text:"Inter",system-ui,sans-serif; --font-mono:"IBM Plex Mono",monospace;
+}
+*,*::before,*::after{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{font-family:var(--font-text);color:var(--ink);background:var(--papel);min-height:100vh;}
+
+/* ---------- Top bar (mismo patron del portal) ---------- */
+.pg-bar{position:sticky;top:0;z-index:40;height:58px;display:flex;align-items:center;gap:12px;padding:0 22px;background:var(--navy);color:#fff;box-shadow:0 2px 14px -6px rgba(0,0,0,.45);}
+.pg-bar .logo{font-family:var(--font-title);font-weight:800;font-size:16px;letter-spacing:.2px;}
+.pg-bar .logo i{color:var(--teal);font-style:normal;}
+.pg-bar .sp{flex:1;}
+.pg-bar .user{font-family:var(--font-mono);font-size:12px;color:#9fc6bd;}
+.pg-b{font:inherit;font-size:13px;font-weight:600;cursor:pointer;border-radius:9px;padding:8px 14px;border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff;text-decoration:none;display:inline-flex;align-items:center;}
+.pg-b:hover{background:rgba(255,255,255,.08);}
+/* v6: en pantallas angostas la barra baja el correo a su propia fila (antes empujaba la pagina a 522 px a 400 px) */
+@media (max-width:640px){
+.pg-bar{height:auto;min-height:58px;flex-wrap:wrap;padding:8px 14px;row-gap:4px;column-gap:10px;}
+.pg-bar .logo{font-size:13px;}
+.pg-bar .pg-b{padding:7px 11px;font-size:12.5px;}
+.pg-bar .user{order:9;flex:1 0 100%;min-width:0;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+}
+
+/* ---------- Contenido ---------- */
+.wrap{max-width:1120px;margin:0 auto;padding:34px 22px 70px;}
+.head-rep h1{font-family:var(--font-title);font-weight:800;font-size:27px;color:var(--navy);margin:0 0 6px;}
+.head-rep p{color:var(--muted);margin:0 0 22px;font-size:14px;max-width:640px;}
+
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;}
+.tab-btn{font:inherit;font-size:13.5px;font-weight:700;padding:9px 18px;border-radius:var(--r-pill);border:1px solid var(--hairline);background:#fff;color:var(--muted);cursor:pointer;}
+.tab-btn.active{background:var(--navy);color:#fff;border-color:var(--navy);}
+
+.controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:20px;}
+.controls input[type=date]{font:inherit;font-size:13.5px;padding:9px 11px;border:1px solid var(--hairline);border-radius:9px;background:#fff;}
+.date-group{display:flex;align-items:center;gap:8px;}
+.arrow-btn{font:inherit;font-size:15px;font-weight:700;width:34px;height:34px;border-radius:9px;border:1px solid var(--hairline);background:#fff;color:var(--navy);cursor:pointer;}
+.arrow-btn:hover{background:var(--mint-ghost);}
+.export-btn{font:inherit;font-size:13.5px;font-weight:700;padding:9px 16px;border-radius:9px;border:none;background:var(--teal);color:#fff;cursor:pointer;}
+.export-btn:hover{background:var(--teal-2);}
+.search-input{font:inherit;font-size:13.5px;padding:9px 12px;border:1px solid var(--hairline);border-radius:9px;flex:1;min-width:160px;background:#fff;}
+.sp2{flex:1;}
+.sem-label{font-size:12.5px;color:var(--muted);font-family:var(--font-mono);}
+.summary-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-bottom:22px;}
+@media (max-width:760px){.summary-grid{grid-template-columns:repeat(2,1fr);}.summary-grid .sum-wide{grid-column:span 2;}}
+.summary-box{background:#fff;border:1px solid var(--line);border-radius:var(--r-md);padding:16px 18px;box-shadow:var(--shadow-2);min-width:0;}
+.summary-box .num{font-family:var(--font-title);font-weight:800;font-size:26px;color:var(--navy);}
+.summary-box .lbl{font-size:12px;color:var(--muted);margin-top:2px;}
+table.rep-table{width:100%;border-collapse:collapse;background:#fff;border-radius:var(--r-md);overflow:hidden;box-shadow:var(--shadow-2);}
+table.rep-table th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);background:var(--mint-ghost);padding:12px 14px;font-weight:700;white-space:nowrap;}
+table.rep-table td{padding:10px 14px;border-top:1px solid var(--line);font-size:13.5px;vertical-align:middle;}
+table.rep-table td.persona{font-weight:600;color:var(--navy);white-space:nowrap;}
+.empty-msg{padding:44px 20px;text-align:center;color:var(--muted);font-size:14px;background:#fff;border-radius:var(--r-md);box-shadow:var(--shadow-2);overflow-wrap:anywhere;}
+.noaccess-wrap{max-width:480px;margin:110px auto;text-align:center;background:#fff;border-radius:var(--r-lg);padding:42px 32px;box-shadow:var(--shadow-3);}
+.noaccess-wrap h2{font-family:var(--font-title);color:var(--navy);margin:0 0 10px;font-size:21px;}
+.noaccess-wrap p{color:var(--muted);margin:0 0 22px;font-size:13.5px;line-height:1.5;}
+.noaccess-wrap a.btn2{display:inline-block;background:var(--navy);color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:700;font-size:14px;}
+.noaccess-wrap a.btn2:hover{background:var(--navy-2);}
+
+/* ---------- Login overlay (identico al portal) ---------- */
+.ov{position:fixed;inset:0;z-index:90;background:rgba(0,30,38,.6);display:flex;align-items:center;justify-content:center;padding:18px;}
+.ov .card-l{background:#fff;border-radius:18px;padding:34px 30px;width:380px;max-width:94vw;box-shadow:0 30px 80px -25px rgba(0,0,0,.55);}
+.ov .brand{font-family:var(--font-title);font-weight:800;font-size:15px;color:var(--navy);margin-bottom:18px;}
+.ov .brand i{color:var(--teal);font-style:normal;}
+.ov h2{font-family:var(--font-title);margin:0 0 4px;color:var(--navy);font-size:22px;}
+.ov p{margin:0 0 16px;color:var(--muted);font-size:13px;}
+.ov label{display:block;font-size:11.5px;font-weight:600;color:var(--muted);margin:13px 0 5px;text-transform:uppercase;letter-spacing:.04em;}
+.ov input{width:100%;box-sizing:border-box;padding:12px 13px;border:1px solid var(--hairline);border-radius:10px;font-size:14px;font-family:inherit;}
+.ov input:focus{outline:none;border-color:var(--teal);box-shadow:0 0 0 4px rgba(34,154,130,.15);}
+.ov .btn{background:var(--navy);color:#fff;width:100%;justify-content:center;margin-top:20px;padding:13px;border:none;border-radius:10px;font:inherit;font-weight:700;font-size:14.5px;cursor:pointer;}
+.ov .btn:hover{background:var(--navy-2);}
+.ov .link{background:none;border:none;color:var(--teal-2);font-weight:600;cursor:pointer;font-size:13px;margin-top:13px;width:100%;}
+.msg{font-size:12.5px;margin-top:12px;min-height:16px;}
+.msg.err{color:#c0392b;}.msg.ok{color:var(--teal-2);}
+#app{display:none;}
+#noAccess{display:none;}
+/* ---------- Recordatorio de marcacion ---------- */
+.wrap{max-width:1000px;}
+.summary-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px;}
+.summary-box.warn .num{color:var(--ambar);}
+.q-label{font-family:var(--font-title);font-weight:700;color:var(--navy);font-size:14.5px;min-width:190px;text-align:center;}
+.nota{font-size:12.5px;color:var(--muted);margin:0 0 14px;line-height:1.5;}
+.tbl-scroll{overflow-x:auto;border-radius:var(--r-md);}
+table.rep-table td.num, table.rep-table th.num{text-align:right;font-family:var(--font-mono);font-size:13px;white-space:nowrap;}
+table.rep-table td.chk{width:36px;}
+table.rep-table input[type=checkbox]{width:18px;height:18px;accent-color:var(--teal);cursor:pointer;}
+.pill{display:inline-block;font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:var(--r-pill);white-space:nowrap;}
+.pill.no{background:#fdecea;color:#a93226;}
+.pill.inc{background:#fbf3da;color:#8a6508;}
+.pill.ok{background:var(--mint-soft);color:var(--teal-2);}
+.sub-mail{font-size:11.5px;color:var(--faint);font-family:var(--font-mono);font-weight:400;}
+.panel{background:#fff;border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--shadow-2);padding:20px 22px;margin-top:22px;}
+.panel h2{font-family:var(--font-title);font-weight:800;font-size:17px;color:var(--navy);margin:0 0 4px;}
+.panel label{display:block;font-size:11.5px;font-weight:600;color:var(--muted);margin:14px 0 5px;text-transform:uppercase;letter-spacing:.04em;}
+.panel input[type=text], .panel textarea{width:100%;font:inherit;font-size:13.5px;padding:11px 12px;border:1px solid var(--hairline);border-radius:10px;background:#fff;color:var(--ink);}
+.panel textarea{min-height:330px;line-height:1.55;resize:vertical;}
+.panel input:focus, .panel textarea:focus{outline:none;border-color:var(--teal);box-shadow:0 0 0 4px rgba(34,154,130,.15);}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;align-items:center;}
+.btn-main{font:inherit;font-size:14px;font-weight:700;padding:12px 20px;border-radius:10px;border:none;background:var(--navy);color:#fff;cursor:pointer;}
+.btn-main:hover{background:var(--navy-2);}
+.btn-main:disabled{background:#b9c4c6;cursor:not-allowed;}
+.btn-sec{font:inherit;font-size:13.5px;font-weight:700;padding:11px 16px;border-radius:10px;border:1px solid var(--hairline);background:#fff;color:var(--navy);cursor:pointer;}
+.btn-sec:hover{background:var(--mint-ghost);}
+.flash{font-size:12.5px;color:var(--teal-2);font-weight:600;min-height:16px;}
+@media (max-width:720px){
+.summary-grid{grid-template-columns:repeat(2,1fr);}
+.wrap{padding:22px 14px 60px;}
+.q-label{min-width:0;flex:1;font-size:13px;}
+.panel{padding:16px 14px;}
+table.rep-table th, table.rep-table td{padding:9px 10px;}
+.btn-main, .btn-sec{flex:1 1 100%;}
+}
+</style>
+
+<!-- ProtectGo · scripts compartidos (recuperacion de clave + novedades en tiempo real) -->
+<script src="pg-novedades.js"></script>
+<script>window.addEventListener('DOMContentLoaded',function(){ if(window.pgNovedadesAuto) pgNovedadesAuto('rrhh'); });</script>
+<script defer src="pg-auth.js"></script>
+</head>
+<body>
+
+<div id="app">
+<header class="pg-bar">
+<span class="logo">Protect<i>Go</i> · Recordatorio de marcación</span>
+<span class="sp"></span>
+<a class="pg-b" href="rrhh.html">&#8592; RRHH</a>
+<span class="user" id="pgUser"></span>
+<button class="pg-b" data-act="logout">Salir</button>
+</header>
+
+<div class="wrap">
+<div class="head-rep">
+<h1>Recordatorio quincenal de marcación</h1>
+<p>Quién no marcó sus breaks y almuerzo, o tiene inconsistencias sin justificar, en la quincena. Revisa la lista, deja marcados a quienes les va el correo y ábrelo ya escrito en tu Gmail.</p>
+</div>
+
+<div class="controls">
+<div class="date-group">
+<button class="arrow-btn" id="btnPrev" title="Quincena anterior">&#8249;</button>
+<span class="q-label" id="qLabel">—</span>
+<button class="arrow-btn" id="btnNext" title="Quincena siguiente">&#8250;</button>
+</div>
+</div>
+
+<div class="summary-grid">
+<div class="summary-box"><div class="num" id="sDias">—</div><div class="lbl">Días trabajados en la quincena</div></div>
+<div class="summary-box"><div class="num" id="sPers">—</div><div class="lbl">Personas con turno</div></div>
+<div class="summary-box warn"><div class="num" id="sFalla">—</div><div class="lbl">No marcan o con inconsistencias</div></div>
+<div class="summary-box"><div class="num" id="sSel">—</div><div class="lbl">Recibirán el correo</div></div>
+</div>
+
+<p class="nota">Se marca sola a quien cumplió menos del 70 % de sus marcaciones o tiene 3 o más inconsistencias sin justificar (se pasó del tiempo, no marcó el regreso o le rechazaron la justificación). Puedes marcar o desmarcar a cualquiera antes de enviar.</p>
+
+<div id="tblWrap"><div class="empty-msg">Cargando…</div></div>
+
+<div class="panel">
+<h2>El correo</h2>
+<p class="nota" style="margin:0;">Va con copia oculta: nadie ve a quién más le llegó. Puedes ajustar el texto antes de abrirlo.</p>
+<label for="mAsunto">Asunto</label>
+<input type="text" id="mAsunto">
+<label for="mCuerpo">Mensaje</label>
+<textarea id="mCuerpo"></textarea>
+<div class="acts">
+<button class="btn-main" id="btnGmail" disabled>Abrir correo en Gmail</button>
+<button class="btn-sec" id="btnCopyMails">Copiar correos</button>
+<button class="btn-sec" id="btnCopyText">Copiar mensaje</button>
+<button class="btn-sec" id="btnReset">Volver al texto original</button>
+</div>
+<div class="flash" id="flash"></div>
+</div>
+</div>
+</div>
+
+<!-- ===== Sin acceso ===== -->
+<div id="noAccess">
+<div class="noaccess-wrap">
+<h2>No tienes acceso a esta herramienta</h2>
+<p>Esta vista es solo para RRHH y la dirección administrativa.</p>
+<a class="btn2" href="index.html">&#8592; Volver al portal</a>
+</div>
+</div>
+
+<!-- ===== LOGIN ===== -->
+<div class="ov" id="ov">
+<div class="card-l">
+<div class="brand">Protect<i>Go</i></div>
+<h2>Recordatorio de marcación</h2>
+<p>Ingresa con tu cuenta para acceder.</p>
+<label>Email</label>
+<input id="email" type="email" autocomplete="username">
+<label>Contraseña</label>
+<input id="pass" type="password" autocomplete="current-password">
+<button class="btn" data-act="login">Entrar</button>
+<div class="msg" id="msg"></div>
+</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(function(){
+"use strict";
+// Mismo proyecto Supabase que el resto del portal: la sesion se comparte por dominio.
+var SUPABASE_URL="https://hivpqsepwsfmafamxkzy.supabase.co";
+var SUPABASE_KEY="sb_publishable_Kak00GbGVt2K3yGh6IBZvw_99IybVvt";
+// Cortesia visual: la proteccion real vive en RLS (solo los admins de breaks leen las marcas de todos).
+var ALLOWED=["rrhh@protectgoservices.com","andres.lopez@protectgoservices.com","sales@protectgoservices.com"];
+// Cuentas de direccion que no entran a la lista de marcacion.
+var FUERA=["andres.lopez@protectgoservices.com","brahian.toro@protectgoservices.com","sales@protectgoservices.com","rrhh@protectgoservices.com"];
+var UMBRAL_PCT=70, UMBRAL_INC=3, MIN_PERSONAS_DIA=3;
+var MESES=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+
+var sb=null, ov=document.getElementById("ov"), app=document.getElementById("app"), noAccess=document.getElementById("noAccess");
+var bootstrapped=false, HOY=null, Q=null, PERS=[], SEL={}, token=0, textoTocado=false;
+
+function esc(s){ if(s===null||s===undefined) return ""; return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+function msg(t,cls){ var m=document.getElementById("msg"); if(m){ m.textContent=t||""; m.className="msg "+(cls||""); } }
+function flash(t){ var f=document.getElementById("flash"); f.textContent=t||""; if(t){ var k=++flash.n; setTimeout(function(){ if(flash.n===k) f.textContent=""; },4000); } }
+flash.n=0;
+function pad(n){ return (n<10?"0":"")+n; }
+function ymd(y,m,d){ return y+"-"+pad(m)+"-"+pad(d); }
+function lastDay(y,m){ return new Date(y,m,0).getDate(); }
+function localToday(){ var d=new Date(); return ymd(d.getFullYear(),d.getMonth()+1,d.getDate()); }
+
+// Quincena: {y,m,h} con h=1 (1 al 15) o h=2 (16 a fin de mes)
+function qOf(dateStr){ var p=dateStr.split("-"); return {y:+p[0],m:+p[1],h:(+p[2]<=15?1:2)}; }
+function qPrev(q){ if(q.h===2) return {y:q.y,m:q.m,h:1}; var m=q.m-1,y=q.y; if(m<1){m=12;y--;} return {y:y,m:m,h:2}; }
+function qNext(q){ if(q.h===1) return {y:q.y,m:q.m,h:2}; var m=q.m+1,y=q.y; if(m>12){m=1;y++;} return {y:y,m:m,h:1}; }
+function qRange(q){ return q.h===1?{desde:ymd(q.y,q.m,1),hasta:ymd(q.y,q.m,15)}:{desde:ymd(q.y,q.m,16),hasta:ymd(q.y,q.m,lastDay(q.y,q.m))}; }
+function qTexto(q){ return (q.h===1?"1 al 15":"16 al "+lastDay(q.y,q.m))+" de "+MESES[q.m-1]; }
+function qCmp(a,b){ return (a.y*100+a.m)*10+a.h-((b.y*100+b.m)*10+b.h); }
+
+function asunto(){ return "Marcación de breaks y almuerzo · recordatorio de la quincena"; }
+function cuerpo(){
+return "Hola,\n\n"
++"Por directriz de Jorge López, Gerente Administrativo, te escribimos porque en la quincena del "+qTexto(Q)+" tu marcación de breaks y almuerzo en Mi Jornada quedó incompleta o con inconsistencias sin justificar.\n\n"
++"La marcación no es opcional: es el registro con el que la empresa organiza los turnos y la atención a los clientes, y la regla es la misma para todos.\n\n"
++"Qué debes hacer desde hoy:\n"
++"- Marca \"Salir\" y \"Ya volví\" en el break de la mañana, en el almuerzo y en el break de la tarde, a la hora de tu turno.\n"
++"- Si se te olvida, usa \"Olvidé marcar\" ese mismo día y cuenta qué pasó.\n\n"
++"Ten presente que, si la marcación no se cumple, se revisará tu porcentaje de comisión.\n\n"
++"Si algo no te deja marcar, respóndenos este correo y lo resolvemos.\n\n"
++"Gracias por tu compromiso.\n\n"
++"Recursos Humanos · ProtectGo\n"
++"Por directriz de Jorge López, Gerente Administrativo";
+}
+function ponerTexto(force){
+if(force||!textoTocado){
+document.getElementById("mAsunto").value=asunto();
+document.getElementById("mCuerpo").value=cuerpo();
+textoTocado=false;
+}
+}
+
+function calcular(marcas,justs,roster){
+var hoy=HOY||localToday(), i, r, k;
+// dias trabajados: fechas (hasta hoy) en que marcaron al menos MIN_PERSONAS_DIA personas
+var porDia={};
+for(i=0;i<marcas.length;i++){ r=marcas[i]; if(r.fecha>hoy) continue; (porDia[r.fecha]=porDia[r.fecha]||{})[String(r.email).toLowerCase()]=true; }
+var dias=[]; for(k in porDia){ if(porDia.hasOwnProperty(k)&&Object.keys(porDia[k]).length>=MIN_PERSONAS_DIA) dias.push(k); }
+var esDia={}; for(i=0;i<dias.length;i++) esDia[dias[i]]=true;
+// justificaciones por persona|fecha|espacio (la mas reciente manda)
+var jmap={};
+for(i=0;i<justs.length;i++){ r=justs[i]; k=String(r.email).toLowerCase()+"|"+r.fecha+"|"+r.espacio; if(!jmap[k]||String(r.created_at)>String(jmap[k].created_at)) jmap[k]=r; }
+// personas: las que tienen turno (horarios_breaks ya deja por fuera a los inactivos de RRHH)
+var pm={};
+for(i=0;i<roster.length;i++){
+r=roster[i]; var em=String(r.email||"").toLowerCase();
+if(!em||FUERA.indexOf(em)>=0||!r.hora_ini) continue;
+if(!pm[em]) pm[em]={email:em,nombre:r.nombre||em,area:r.area||"",hechas:0,inc:0};
+}
+var visto={};
+for(i=0;i<marcas.length;i++){
+r=marcas[i]; em=String(r.email).toLowerCase(); if(!pm[em]||!esDia[r.fecha]) continue;
+k=em+"|"+r.fecha+"|"+r.espacio; visto[k]=true;
+pm[em].hechas++;
+var j=jmap[k], acept=j&&j.estado==="aceptada";
+if((r.excedido||r.abierta)&&!acept) pm[em].inc++;
+}
+for(k in jmap){
+if(!jmap.hasOwnProperty(k)||visto[k]) continue;
+r=jmap[k]; em=String(r.email).toLowerCase(); if(!pm[em]||!esDia[r.fecha]) continue;
+if(r.estado==="rechazada") pm[em].inc++; else pm[em].hechas++;   // declaro sin marcar: cuenta salvo que se la rechacen
+}
+var esperadas=dias.length*3, lista=[];
+for(k in pm){
+if(!pm.hasOwnProperty(k)) continue;
+var p=pm[k];
+p.esperadas=esperadas;
+p.pct=esperadas>0?Math.round(Math.min(p.hechas,esperadas)*100/esperadas):null;
+p.motivo=(p.pct!==null&&p.pct<UMBRAL_PCT)?"no":(p.inc>=UMBRAL_INC?"inc":"ok");
+lista.push(p);
+}
+lista.sort(function(a,b){ var o={no:0,inc:1,ok:2}; if(o[a.motivo]!==o[b.motivo]) return o[a.motivo]-o[b.motivo]; if(a.pct!==b.pct) return (a.pct||0)-(b.pct||0); return String(a.nombre).localeCompare(String(b.nombre)); });
+return {dias:dias.length,lista:lista};
+}
+
+function pintar(res){
+PERS=res.lista; SEL={};
+var i,p,falla=0;
+for(i=0;i<PERS.length;i++){ p=PERS[i]; if(p.motivo!=="ok"){ SEL[p.email]=true; falla++; } }
+document.getElementById("sDias").textContent=res.dias>0?res.dias:"—";
+document.getElementById("sPers").textContent=PERS.length>0?PERS.length:"—";
+document.getElementById("sFalla").textContent=res.dias>0?falla:"—";
+var wrap=document.getElementById("tblWrap");
+if(res.dias===0){ wrap.innerHTML='<div class="empty-msg">En esta quincena todavía no hay días con marcaciones.</div>'; contar(); return; }
+if(PERS.length===0){ wrap.innerHTML='<div class="empty-msg">No hay personas con turno escogido.</div>'; contar(); return; }
+var h='<div class="tbl-scroll"><table class="rep-table"><thead><tr><th></th><th>Persona</th><th class="num">Marcó</th><th class="num">Cumplió</th><th class="num">Inconsistencias</th><th>Estado</th></tr></thead><tbody>';
+for(i=0;i<PERS.length;i++){
+p=PERS[i];
+var pill=p.motivo==="no"?'<span class="pill no">No marca</span>':(p.motivo==="inc"?'<span class="pill inc">Inconsistencias</span>':'<span class="pill ok">Al día</span>');
+h+='<tr><td class="chk"><input type="checkbox" data-em="'+esc(p.email)+'"'+(SEL[p.email]?" checked":"")+' aria-label="Enviar a '+esc(p.nombre)+'"></td>'
++'<td class="persona">'+esc(p.nombre)+'<br><span class="sub-mail">'+esc(p.email)+'</span></td>'
++'<td class="num">'+p.hechas+' de '+p.esperadas+'</td>'
++'<td class="num">'+(p.pct===null?"—":p.pct+" %")+'</td>'
++'<td class="num">'+(p.inc>0?p.inc:"—")+'</td>'
++'<td>'+pill+'</td></tr>';
+}
+h+='</tbody></table></div>';
+wrap.innerHTML=h;
+contar();
+}
+function elegidos(){ var a=[],i; for(i=0;i<PERS.length;i++){ if(SEL[PERS[i].email]) a.push(PERS[i].email); } return a; }
+function contar(){
+var n=elegidos().length;
+document.getElementById("sSel").textContent=PERS.length>0?n:"—";
+var b=document.getElementById("btnGmail");
+b.disabled=(n===0);
+b.textContent=n>0?"Abrir correo en Gmail ("+n+")":"Abrir correo en Gmail";
+}
+
+function cargar(){
+var rg=qRange(Q), tk=++token;
+document.getElementById("qLabel").textContent="Quincena del "+qTexto(Q)+" de "+Q.y;
+document.getElementById("btnNext").disabled=(HOY&&qCmp(qNext(Q),qOf(HOY))>0);
+document.getElementById("tblWrap").innerHTML='<div class="empty-msg">Cargando…</div>';
+ponerTexto(false);
+Promise.all([
+sb.rpc("reporte_breaks",{p_desde:rg.desde,p_hasta:rg.hasta}),
+sb.rpc("reporte_breaks_justif",{p_desde:rg.desde,p_hasta:rg.hasta}),
+sb.rpc("horarios_breaks")
+]).then(function(res){
+if(tk!==token) return;
+var e=(res[0].error||res[2].error);
+if(e){ document.getElementById("tblWrap").innerHTML='<div class="empty-msg">No se pudo cargar: '+esc(e.message)+'</div>'; PERS=[]; SEL={}; contar(); return; }
+pintar(calcular(res[0].data||[],(res[1].error?[]:res[1].data)||[],res[2].data||[]));
+}).catch(function(){ if(tk!==token) return; document.getElementById("tblWrap").innerHTML='<div class="empty-msg">Error de red. Intenta de nuevo.</div>'; });
+}
+
+function copiar(txt,ok){
+function viejo(){ var t=document.createElement("textarea"); t.value=txt; t.style.position="fixed"; t.style.opacity="0"; document.body.appendChild(t); t.select(); try{ document.execCommand("copy"); flash(ok); }catch(e){ flash("No se pudo copiar."); } document.body.removeChild(t); }
+if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function(){ flash(ok); },viejo); else viejo();
+}
+function abrirGmail(){
+var a=elegidos(); if(!a.length) return;
+var u="https://mail.google.com/mail/?view=cm&fs=1&bcc="+encodeURIComponent(a.join(","))
++"&su="+encodeURIComponent(document.getElementById("mAsunto").value)
++"&body="+encodeURIComponent(document.getElementById("mCuerpo").value);
+window.open(u,"_blank","noopener");
+flash("Se abrió el correo en una pestaña nueva. Revísalo y dale Enviar.");
+}
+
+function bootstrap(){
+sb.rpc("hora_servidor").then(function(r){ return (!r.error&&r.data&&r.data.length)?r.data[0].hoy:localToday(); },function(){ return localToday(); }).then(function(hoy){
+HOY=hoy;
+// por defecto, la ultima quincena cerrada
+Q=qPrev(qOf(HOY));
+cargar();
+});
+}
+function onAuthed(session){
+ov.style.display="none";
+var email=String((session.user&&session.user.email)||"").toLowerCase();
+document.getElementById("pgUser").textContent=email;
+if(ALLOWED.indexOf(email)<0){ app.style.display="none"; noAccess.style.display="block"; return; }
+noAccess.style.display="none"; app.style.display="block";
+if(!bootstrapped){ bootstrapped=true; bootstrap(); }
+}
+function onSignedOut(){
+app.style.display="none"; noAccess.style.display="none"; ov.style.display="flex";
+bootstrapped=false; PERS=[]; SEL={}; token++;
+document.getElementById("tblWrap").innerHTML='<div class="empty-msg">Cargando…</div>';
+}
+function doLogin(){
+var em=document.getElementById("email").value.trim(), pw=document.getElementById("pass").value;
+if(!em||!pw){ msg("Escribe email y contraseña.","err"); return; }
+msg("Entrando…");
+sb.auth.signInWithPassword({email:em,password:pw}).then(function(r){ if(r.error) msg(r.error.message,"err"); else msg(""); });
+}
+
+function init(){
+document.addEventListener("click",function(e){
+var b=e.target.closest("[data-act]"); if(!b) return;
+var a=b.getAttribute("data-act");
+if(a==="login") doLogin(); else if(a==="logout"&&sb) sb.auth.signOut();
+});
+document.addEventListener("keydown",function(e){ if(e.key==="Enter"&&ov.style.display!=="none") doLogin(); });
+document.getElementById("btnPrev").addEventListener("click",function(){ if(!Q) return; Q=qPrev(Q); cargar(); });
+document.getElementById("btnNext").addEventListener("click",function(){ if(!Q) return; Q=qNext(Q); cargar(); });
+document.getElementById("tblWrap").addEventListener("change",function(e){
+var t=e.target; if(!t||t.type!=="checkbox") return;
+var em=t.getAttribute("data-em"); if(t.checked) SEL[em]=true; else delete SEL[em];
+contar();
+});
+document.getElementById("mAsunto").addEventListener("input",function(){ textoTocado=true; });
+document.getElementById("mCuerpo").addEventListener("input",function(){ textoTocado=true; });
+document.getElementById("btnGmail").addEventListener("click",abrirGmail);
+document.getElementById("btnCopyMails").addEventListener("click",function(){ var a=elegidos(); if(!a.length){ flash("No hay nadie marcado."); return; } copiar(a.join(", "),"Correos copiados ("+a.length+")."); });
+document.getElementById("btnCopyText").addEventListener("click",function(){ copiar(document.getElementById("mCuerpo").value,"Mensaje copiado."); });
+document.getElementById("btnReset").addEventListener("click",function(){ if(Q){ ponerTexto(true); flash("Texto original puesto de nuevo."); } });
+if(!(window.supabase&&window.supabase.createClient)){ msg("No se pudo cargar Supabase (revisa tu conexión).","err"); ov.style.display="flex"; return; }
+sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{db:{schema:'portal'}});
+sb.auth.getSession().then(function(r){ if(r.data&&r.data.session) onAuthed(r.data.session); else onSignedOut(); });
+sb.auth.onAuthStateChange(function(evt,session){ if(session) onAuthed(session); else onSignedOut(); });
+}
+if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",function(){ setTimeout(init,60); });
+else setTimeout(init,60);
+})();
+</script>
+<script>
+(function(){
+"use strict";
+var PGV_URL="https://hivpqsepwsfmafamxkzy.supabase.co";
+var PGV_KEY="sb_publishable_Kak00GbGVt2K3yGh6IBZvw_99IybVvt";
+var PGV_ARCHIVO="rrhh-marcacion.html";
+var PGV_VERSION=1; // v1 (18-dic-2026) - Recordatorio quincenal de marcacion: RRHH ve quien no marco o tiene inconsistencias sin justificar en la quincena y abre el correo ya escrito en Gmail (directriz de Jorge Lopez). Solo lee reporte_breaks, reporte_breaks_justif y horarios_breaks; no escribe nada en la base.
+try{document.addEventListener('input',function(){window.__pgTyped=1;window.__pgLastInput=Date.now();},true);}catch(e){}
+function pgvBanner(){if(!window.__pgTyped){try{location.reload(!0)}catch(e){location.reload()}return;}
+  if(document.getElementById('pgvBar'))return;
+  var b=document.createElement('div');
+  b.id='pgvBar';
+  b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#FFB400;color:#0D3040;font:600 13px Arial,Helvetica,sans-serif;padding:10px 16px;display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.18);';
+  b.innerHTML='\uD83D\uDD04 Hay una versi\u00f3n nueva de esta p\u00e1gina. <button id="pgvBtn" type="button" style="font:700 13px Arial,Helvetica,sans-serif;background:#0D3040;color:#fff;border:none;border-radius:6px;padding:7px 14px;cursor:pointer;">Actualizar ahora</button> <span style="opacity:.75">(o Ctrl + Shift + R)</span>';
+  document.body.appendChild(b);
+  document.getElementById('pgvBtn').addEventListener('click',function(){location.reload(true);});
+if(!window.__pgIdle){window.__pgIdle=setInterval(function(){if(window.__pgLastInput&&Date.now()-window.__pgLastInput>30000){try{location.reload(!0)}catch(e){location.reload()}}},5000);}try{var _b=document.getElementById('pgvBar');if(_b&&!_b.__aug){_b.__aug=1;var _s=document.createElement('span');_s.style.cssText='font-weight:800';_s.textContent='Guarda tu trabajo y la página se actualizará sola.';_b.insertBefore(_s,_b.firstChild);}}catch(e){}
+}
+function pgvRun(){
+  try{
+    var c=window.supabase.createClient(PGV_URL,PGV_KEY,{db:{schema:'portal'}});
+    c.from('app_versiones').select('version').eq('archivo',PGV_ARCHIVO).maybeSingle().then(function(r){
+      if(!r||r.error||!r.data)return;
+      if(Number(r.data.version)>PGV_VERSION)pgvBanner();
+    });
+  }catch(e){}
+}
+function pgvCheck(){
+  if(window.supabase&&window.supabase.createClient){pgvRun();return;}
+  var s=document.createElement('script');
+  s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+  s.onload=pgvRun;
+  document.head.appendChild(s);
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){setTimeout(pgvCheck,400);});
+else setTimeout(pgvCheck,400);
+setInterval(pgvCheck,600000);
+})();
+</script>
+</body>
+</html>
