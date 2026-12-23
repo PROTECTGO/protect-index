@@ -223,7 +223,7 @@
       <!-- Campos CONTRATO -->
       <div id="grpContrato" style="display:none">
         <div class="f"><label>Salario básico mensual</label><input type="number" id="fSalarioContrato" placeholder="Ej: 2500000"><div class="letras-nota" id="notaSalarioContrato"></div></div>
-        <div class="f"><label>Auxilio de transporte 2026</label><input type="number" id="fAuxContrato" value="249095"></div>
+        <div class="f"><label>Auxilio de transporte <span id="lblAnioAux">2026</span></label><input type="number" id="fAuxContrato" value="249095"><div class="letras-nota" id="notaAuxContrato"></div></div>
         <div class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="chkGuardarSalarioContrato" style="width:auto"><label style="text-transform:none;font-weight:400">Guardar este salario en la ficha del colaborador</label></div>
       </div>
       <!-- Campos PRESTACIÓN DE SERVICIOS -->
@@ -362,7 +362,18 @@ function fechaLarga(iso){
   var p=iso.split('-');
   return parseInt(p[2],10)+' de '+MESES[parseInt(p[1],10)-1]+' de '+p[0];
 }
-function hoyISO(){return new Date().toISOString().slice(0,10);}
+function hoyISO(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
+// Valores legales por año (Colombia). Al salir los de un año nuevo, se agrega una línea aquí.
+var LEGAL_ANIO={'2026':{min:1750905,aux:249095},'2027':{min:1927746,aux:294254}};
+function anioDoc(){return ($('fFecha').value||hoyISO()).slice(0,4);}
+var ultimoAnioAux='2026';
+// El auxilio sigue el año de la fecha del documento; dentro del mismo año se respeta lo que RRHH escriba.
+function sincronizarAnio(){
+  var a=anioDoc(),L=LEGAL_ANIO[a];
+  if(!/^20\d\d$/.test(a))return; // fecha a medio escribir
+  if(a!==ultimoAnioAux){ultimoAnioAux=a;$('lblAnioAux').textContent=a;$('fAuxContrato').value=L?L.aux:'';}
+  $('notaAuxContrato').textContent=L?'':'No hay valor cargado para '+a+': escríbelo a mano.';
+}
 function cola(){var id=$('fCola').value;return colaboradores.find(function(c){return c.id===id;})||null;}
 function mesCaso(){return $('fMes').value.trim()||'____________';}
 
@@ -457,7 +468,7 @@ function renderContrato(){
   var nombre = c && c.nombre ? c.nombre : '________________________';
   var cedula = c && c.cedula ? c.cedula : '________________________';
   var salario = ($('fSalarioContrato') && $('fSalarioContrato').value) ? $('fSalarioContrato').value : 0;
-  var aux = ($('fAuxContrato') && $('fAuxContrato').value) ? $('fAuxContrato').value : 249095;
+  var aux = ($('fAuxContrato') && $('fAuxContrato').value) ? $('fAuxContrato').value : (LEGAL_ANIO[anioDoc()]?LEGAL_ANIO[anioDoc()].aux:0);
   var fecha = $('fFecha') ? $('fFecha').value : '';
   var h = '';
   h += membrete();
@@ -486,7 +497,7 @@ function renderContrato(){
 
   h += '<p><b>Segunda - Lugar.</b> El servicio antedicho lo prestará el empleado en el municipio de Sabaneta, lugar donde ha sido contratado, pero se compromete a aceptar otro cargo u oficio, en cualquiera otra ciudad o país a donde el Empleador en ejercicio de su facultad de subordinación, lo promueva y/o traslade, dentro de sus dependencias, siempre que el cambio no implique afectación del honor, la dignidad y los derechos mínimos del empleado.</p>';
 
-  h += '<p><b>Tercera - Salario.</b>  El Empleador pagará al empleado por la prestación de sus servicios, la suma de '+money(salario)+' ('+pesosALetras(salario)+' M/C) como salario básico mensual, más el auxilio de transporte vigente para el año 2026, correspondiente a $ '+money(aux)+' ('+pesosALetras(aux)+' M/C). Dichos valores constituyen salario fijo mensual, dentro del cual queda comprendido el pago de la remuneración por descanso en dominicales y festivos. El salario será pagado en el lugar de trabajo o consignado en una cuenta personal del empleado, con período de pago los días 15 y 30 de cada mes.</p>';
+  h += '<p><b>Tercera - Salario.</b>  El Empleador pagará al empleado por la prestación de sus servicios, la suma de '+money(salario)+' ('+pesosALetras(salario)+' M/C) como salario básico mensual, más el auxilio de transporte vigente para el año '+anioDoc()+', correspondiente a $ '+money(aux)+' ('+pesosALetras(aux)+' M/C). Dichos valores constituyen salario fijo mensual, dentro del cual queda comprendido el pago de la remuneración por descanso en dominicales y festivos. El salario será pagado en el lugar de trabajo o consignado en una cuenta personal del empleado, con período de pago los días 15 y 30 de cada mes.</p>';
   h += '<p>El Empleador y el empleado convienen expresamente que el 82.5% de los ingresos que reciba el empleado por concepto de cualquier modalidad fija o variable de salario constituye remuneración ordinaria, y el 17.5% restante se destina a remunerar los descansos obligatorios de que tratan los capítulos I y II del Título VII del Código Sustantivo del Trabajo.</p>';
 
   h += '<p><b>Cuarta – Pagos externos no constitutivos de salario.</b> El EMPLEADO reconoce y acepta que cualquier ingreso que perciba por concepto de comisiones, bonificaciones o incentivos variables que le sean pagados directamente por ProtectGo Services LLC, entidad con domicilio en los Estados Unidos de América, no hacen parte de la relación laboral con el EMPLEADOR, PROTECT GO SERVICES S.A.S.</p>';
@@ -985,6 +996,8 @@ function actualizarNotasLetras(){
     if(!inp||!nota)return;
     var v=Number(inp.value);
     nota.textContent=(v>0)?('= '+money(v)+' — '+pesosALetras(v)):'';
+    var L=LEGAL_ANIO[anioDoc()];
+    if(p[0]==='fSalarioContrato'&&v>0&&L&&v<L.min)nota.textContent+=' · ⚠ Por debajo del mínimo '+anioDoc()+' ('+money(L.min)+')';
   });
 }
 var histCache={};
@@ -1024,6 +1037,7 @@ function validarFormato(f,c){
   var faltan=[];
   if(!c)faltan.push('Selecciona el colaborador.');
   if(f==='contrato'&&!Number($('fSalarioContrato').value))faltan.push('Escribe el salario básico mensual.');
+  if(f==='contrato'&&$('fAuxContrato').value==='')faltan.push('Escribe el auxilio de transporte de '+anioDoc()+'.');
   if(f==='prestacion'&&!Number($('fValorPrestacion').value))faltan.push('Escribe el valor mensual del contrato.');
   if(f==='carta'){
     if(!Number($('fSalarioCarta').value))faltan.push('Escribe el salario mensual.');
@@ -1042,6 +1056,7 @@ function validarFormato(f,c){
   return faltan;
 }
 function render(){
+  sincronizarAnio();
   var f=$('fFormato').value;
   $('grpLlamado').style.display=f==='llamado'?'block':'none';
   $('grpCompromiso').style.display=f==='compromiso'?'block':'none';
@@ -1239,7 +1254,7 @@ else setTimeout(init,60);
 var PGV_URL="https://hivpqsepwsfmafamxkzy.supabase.co";
 var PGV_KEY="sb_publishable_Kak00GbGVt2K3yGh6IBZvw_99IybVvt";
 var PGV_ARCHIVO="rrhh-actas.html";
-var PGV_VERSION=5; // v5 - Protect Index: las direcciones internas del sitio pasan a relativas (el sitio ya no depende de como se llame el repo). Las que viajan por correo (recuperar contrasena, fotos de firma, sello de RRHH) quedan absolutas apuntando a protect-index.
+var PGV_VERSION=6; // v6 (23-dic-2026) - contratos 2027: el año y el auxilio de transporte salen de la fecha del documento; aviso si el salario queda bajo el mínimo del año. // v5 - Protect Index: las direcciones internas del sitio pasan a relativas (el sitio ya no depende de como se llame el repo). Las que viajan por correo (recuperar contrasena, fotos de firma, sello de RRHH) quedan absolutas apuntando a protect-index.
 function pgvBanner(){
   if(document.getElementById('pgvBar'))return;
   var b=document.createElement('div');
